@@ -44,6 +44,13 @@ it("the Changes tab shows how many files changed", async () => {
       folderId: "f1",
       name: "app",
       path: "/a",
+      signing: {
+        enabled: false,
+        format: "Gpg",
+        program: null,
+        keyConfigured: false,
+        onePassword: false,
+      },
       changes: {
         isRepo: true,
         branch: "main",

@@ -72,6 +72,20 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
       >
         <ChatStatusSlot chat={chat} />
         <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+        {chat.prNumber !== null && (
+          <span
+            title={`Pull request #${chat.prNumber} (${chat.prState ?? "open"})`}
+            className={`shrink-0 font-mono text-[11px] ${
+              chat.prState === "Merged"
+                ? "text-primary"
+                : chat.prState === "Draft" || chat.prState === "Closed"
+                  ? "text-muted"
+                  : "text-success"
+            }`}
+          >
+            #{chat.prNumber}
+          </span>
+        )}
         <span className="shrink-0 text-[11px] text-muted">{relativeTime(chat.updatedAt)}</span>
       </button>
       {menu && (

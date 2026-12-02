@@ -22,7 +22,7 @@ it("is a dialog titled Settings that closes with ×", async () => {
 it("has the five tabs and arrow keys move between them", async () => {
   render(<SettingsModal />);
   const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
-  expect(tabs).toEqual(["Models", "Integrations", "Typography", "Themes", "General"]);
+  expect(tabs).toEqual(["Models", "Git", "Integrations", "Typography", "Themes", "General"]);
   await userEvent.click(screen.getByRole("tab", { name: "Typography" }));
   await userEvent.keyboard("{ArrowRight}");
   expect(screen.getByRole("tab", { name: "Themes" })).toHaveAttribute("aria-selected", "true");

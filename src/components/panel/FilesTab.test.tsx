@@ -5,7 +5,7 @@ import type { FolderChangesView } from "../../bindings/FolderChangesView";
 import { useChatStore } from "../../store/chat";
 import { useUIStore } from "../../store/ui";
 import { backend, handle } from "../../test/backend";
-import { workspace } from "../../test/fixtures";
+import { unsigned, workspace } from "../../test/fixtures";
 import { FilesTab } from "./FilesTab";
 
 const changes: FolderChangesView[] = [
@@ -13,6 +13,7 @@ const changes: FolderChangesView[] = [
     folderId: "f1",
     name: "reno-fitness-lab",
     path: "/code/reno-fitness-lab",
+    signing: unsigned,
     changes: {
       isRepo: true,
       branch: "main",

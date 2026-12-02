@@ -13,6 +13,7 @@ fn chat_store() -> (tempfile::TempDir, Store, String) {
             }],
             model_override: None,
             dev_command: None,
+            require_signed: false,
         })
         .unwrap();
     let chat = store.create_chat(&w.id, "c").unwrap();
@@ -66,7 +67,7 @@ fn list_events_after_seq() {
 }
 
 #[test]
-fn schema_is_now_version_2() {
+fn schema_includes_chat_events_migration() {
     let (_d, store, _chat) = chat_store();
-    assert_eq!(store.schema_version().unwrap(), 2);
+    assert!(store.schema_version().unwrap() >= 2);
 }

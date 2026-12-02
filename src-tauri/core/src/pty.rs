@@ -86,12 +86,14 @@ impl PtyManager {
             .or_else(|| std::env::var("SHELL").ok())
             .unwrap_or_else(|| "/bin/zsh".into());
         let mut cmd = CommandBuilder::new(&shell);
-        let title = match (&spec.kind, &spec.command) {
-            (TermKind::Dev, Some(command)) => {
+        // Any session can run a command (dev server, gh sign-in); without
+        // one it's an interactive login shell.
+        let title = match &spec.command {
+            Some(command) => {
                 cmd.args(["-lc", command]);
                 command.clone()
             }
-            _ => {
+            None => {
                 cmd.arg("-l");
                 std::path::Path::new(&shell)
                     .file_name()

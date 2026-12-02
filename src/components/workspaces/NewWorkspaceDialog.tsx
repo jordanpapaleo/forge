@@ -23,6 +23,8 @@ export function NewWorkspaceDialog() {
   const [folders, setFolders] = useState<DraftFolder[]>(
     editing?.folders.map((f) => ({ path: f.path, readOnly: f.readOnly })) ?? [],
   );
+  const [devCommand, setDevCommand] = useState(editing?.devCommand ?? "");
+  const [requireSigned, setRequireSigned] = useState(editing?.requireSigned ?? false);
   const [busy, setBusy] = useState(false);
 
   async function addFolders() {
@@ -48,7 +50,8 @@ export function NewWorkspaceDialog() {
         name: name.trim(),
         folders: folders.map((f) => ({ path: f.path, readOnly: f.readOnly })),
         modelOverride: editing?.modelOverride ?? null,
-        devCommand: editing?.devCommand ?? null,
+        devCommand: devCommand.trim() || null,
+        requireSigned,
       };
       if (editing) await updateWorkspace(editing.id, input);
       else await createWorkspace(input);
@@ -138,6 +141,29 @@ export function NewWorkspaceDialog() {
             Agents can only read and write inside these folders.
           </p>
         </div>
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Dev server command</span>
+            <input
+              className="input input-sm w-full font-mono"
+              value={devCommand}
+              placeholder="pnpm dev"
+              onChange={(e) => setDevCommand(e.target.value)}
+            />
+          </label>
+          <span className="text-[12px] text-muted">
+            Runs in the primary folder from the Terminal tab's "Start dev server".
+          </span>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="checkbox checkbox-sm"
+            checked={requireSigned}
+            onChange={(e) => setRequireSigned(e.target.checked)}
+          />
+          Require signed commits
+        </label>
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-sm btn-ghost" onClick={close}>
             Cancel

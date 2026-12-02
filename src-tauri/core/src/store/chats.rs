@@ -47,10 +47,14 @@ pub struct Chat {
     pub model: Option<String>,
     pub status: ChatStatus,
     pub updated_at: String,
+    /// The pull request opened from this chat, if any.
+    #[ts(type = "number | null")]
+    pub pr_number: Option<i64>,
+    pub pr_url: Option<String>,
+    pub pr_state: Option<String>,
 }
 
-const COLUMNS: &str =
-    "id, workspace_id, title, runtime, runtime_session_id, model, status, updated_at";
+const COLUMNS: &str = "id, workspace_id, title, runtime, runtime_session_id, model, status, updated_at, pr_number, pr_url, pr_state";
 
 fn row_to_chat(r: &Row<'_>) -> rusqlite::Result<Chat> {
     let status: String = r.get(6)?;
@@ -63,6 +67,9 @@ fn row_to_chat(r: &Row<'_>) -> rusqlite::Result<Chat> {
         model: r.get(5)?,
         status: ChatStatus::parse(&status),
         updated_at: r.get(7)?,
+        pr_number: r.get(8)?,
+        pr_url: r.get(9)?,
+        pr_state: r.get(10)?,
     })
 }
 
@@ -100,6 +107,15 @@ impl Store {
             .query_map([workspace_id], row_to_chat)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(chats)
+    }
+
+    /// Links a chat to the pull request opened from it.
+    pub fn set_chat_pr(&self, id: &str, number: i64, url: &str, state: &str) -> Result<()> {
+        let n = self.conn().execute(
+            "UPDATE chats SET pr_number = ?2, pr_url = ?3, pr_state = ?4 WHERE id = ?1",
+            params![id, number, url, state],
+        )?;
+        found(n, "chat", id)
     }
 
     pub fn delete_chat(&self, id: &str) -> Result<()> {

@@ -76,3 +76,21 @@ it("the footer is just the settings gear (account status lives in Settings › M
   expect(screen.queryByText("JP")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
 });
+
+it("a chat with a PR shows its number colored by state", () => {
+  useWorkspacesStore.setState({
+    workspaces: [workspace()],
+    chatsByWorkspace: {
+      w1: [
+        chat({ prNumber: 142, prUrl: "u", prState: "Open" }),
+        chat({ id: "c2", title: "Merged one", prNumber: 139, prUrl: "u", prState: "Merged" }),
+        chat({ id: "c3", title: "Draft one", prNumber: 137, prUrl: "u", prState: "Draft" }),
+      ],
+    },
+    expanded: { w1: true },
+  });
+  render(<LeftColumn />);
+  expect(screen.getByText("#142")).toHaveClass("text-success");
+  expect(screen.getByText("#139")).toHaveClass("text-primary");
+  expect(screen.getByText("#137")).toHaveClass("text-muted");
+});

@@ -53,6 +53,16 @@ pub fn run() {
             commands::workspace_unwatch,
             commands::agents_config,
             commands::agents_reload,
+            commands::gh_status,
+            commands::gh_pr,
+            commands::gh_recent_prs,
+            commands::gh_review_comments,
+            commands::gh_create_pr,
+            commands::git_push,
+            commands::git_branch_info,
+            commands::git_commits_since,
+            commands::gh_sign_in,
+            commands::chat_set_pr,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Forge");

@@ -71,6 +71,7 @@ it("read-only and remove work per folder; create sends them", async () => {
     ],
     modelOverride: null,
     devCommand: null,
+    requireSigned: false,
   });
   expect(useUIStore.getState().newWorkspaceOpen).toBe(false);
 });
@@ -127,6 +128,7 @@ describe("editing an existing workspace", () => {
       ],
       modelOverride: null,
       devCommand: null,
+      requireSigned: false,
     });
     expect(useUIStore.getState().editingWorkspaceId).toBeNull();
   });
@@ -137,4 +139,56 @@ describe("editing an existing workspace", () => {
     expect(updateWorkspace).not.toHaveBeenCalled();
     expect(useUIStore.getState().editingWorkspaceId).toBeNull();
   });
+});
+
+describe("dev server command", () => {
+  it("is sent trimmed, and empty means none", async () => {
+    createWorkspace.mockResolvedValue({ id: "w1" });
+    useUIStore.getState().reset();
+    useUIStore.getState().setNewWorkspaceOpen(true);
+    useWorkspacesStore.setState({ createWorkspace });
+    render(<NewWorkspaceDialog />);
+    await userEvent.type(screen.getByLabelText("Name"), "RFL");
+    await addFolders(["/code/app"]);
+    const field = screen.getByLabelText("Dev server command");
+    expect(field).toHaveAttribute("placeholder", "pnpm dev");
+    await userEvent.type(field, "  pnpm dev  ");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ devCommand: "pnpm dev" }),
+    );
+  });
+
+  it("edit mode prefills and saves it", async () => {
+    const { workspace } = await import("../../test/fixtures");
+    const updateWorkspace = vi.fn().mockResolvedValue(undefined);
+    useUIStore.getState().reset();
+    useUIStore.getState().editWorkspace("w1");
+    useWorkspacesStore.setState({
+      workspaces: [workspace({ devCommand: "npm run dev" })],
+      updateWorkspace,
+    });
+    render(<NewWorkspaceDialog />);
+    const field = screen.getByLabelText("Dev server command");
+    expect(field).toHaveValue("npm run dev");
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateWorkspace).toHaveBeenCalledWith(
+      "w1",
+      expect.objectContaining({ devCommand: null }),
+    );
+  });
+});
+
+it("Require signed commits is saved with the workspace", async () => {
+  createWorkspace.mockResolvedValue({ id: "w1" });
+  useUIStore.getState().reset();
+  useUIStore.getState().setNewWorkspaceOpen(true);
+  useWorkspacesStore.setState({ createWorkspace });
+  render(<NewWorkspaceDialog />);
+  await userEvent.type(screen.getByLabelText("Name"), "Work");
+  await addFolders(["/code/app"]);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Require signed commits" }));
+  await userEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ requireSigned: true }));
 });

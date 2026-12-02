@@ -27,6 +27,7 @@ pub struct WorkspaceView {
     pub folders: Vec<FolderView>,
     pub model_override: Option<String>,
     pub dev_command: Option<String>,
+    pub require_signed: bool,
 }
 
 impl From<Workspace> for WorkspaceView {
@@ -44,6 +45,7 @@ impl From<Workspace> for WorkspaceView {
                 .collect(),
             model_override: w.model_override,
             dev_command: w.dev_command,
+            require_signed: w.require_signed,
         }
     }
 }
@@ -57,4 +59,5 @@ pub struct FolderChangesView {
     pub name: String,
     pub path: String,
     pub changes: crate::git::FolderChanges,
+    pub signing: crate::git::SigningInfo,
 }

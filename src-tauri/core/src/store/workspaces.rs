@@ -23,6 +23,9 @@ pub struct NewWorkspace {
     pub folders: Vec<NewFolder>,
     pub model_override: Option<String>,
     pub dev_command: Option<String>,
+    /// Block Commit & Push unless commits will be signed.
+    #[serde(default)]
+    pub require_signed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
@@ -46,6 +49,7 @@ pub struct Workspace {
     pub folders: Vec<Folder>,
     pub model_override: Option<String>,
     pub dev_command: Option<String>,
+    pub require_signed: bool,
 }
 
 fn clean_name(name: &str) -> Result<String> {
@@ -88,9 +92,9 @@ impl Store {
                 |r| r.get(0),
             )?;
             tx.execute(
-                "INSERT INTO workspaces(id, name, model_override, dev_command, created_at, updated_at, sort_order)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
-                params![id, name, input.model_override, input.dev_command, at, order],
+                "INSERT INTO workspaces(id, name, model_override, dev_command, created_at, updated_at, sort_order, require_signed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
+                params![id, name, input.model_override, input.dev_command, at, order, input.require_signed],
             )?;
             for (position, (folder, path)) in input.folders.iter().zip(paths).enumerate() {
                 tx.execute(
@@ -119,8 +123,8 @@ impl Store {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             let n = tx.execute(
-                "UPDATE workspaces SET name = ?2, model_override = ?3, dev_command = ?4, updated_at = ?5 WHERE id = ?1",
-                params![id, name, input.model_override, input.dev_command, now()],
+                "UPDATE workspaces SET name = ?2, model_override = ?3, dev_command = ?4, updated_at = ?5, require_signed = ?6 WHERE id = ?1",
+                params![id, name, input.model_override, input.dev_command, now(), input.require_signed],
             )?;
             found(n, "workspace", id)?;
             let existing: Vec<(String, String)> = {
@@ -163,7 +167,7 @@ impl Store {
     pub fn list_workspaces(&self) -> Result<Vec<Workspace>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, name, model_override, dev_command FROM workspaces ORDER BY sort_order, created_at",
+            "SELECT id, name, model_override, dev_command, require_signed FROM workspaces ORDER BY sort_order, created_at",
         )?;
         let mut workspaces = stmt
             .query_map([], |r| {
@@ -172,6 +176,7 @@ impl Store {
                     name: r.get(1)?,
                     model_override: r.get(2)?,
                     dev_command: r.get(3)?,
+                    require_signed: r.get(4)?,
                     folders: Vec::new(),
                 })
             })?

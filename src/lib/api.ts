@@ -4,15 +4,20 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import type { AgentsConfig } from "../bindings/AgentsConfig";
 import type { Attachment } from "../bindings/Attachment";
+import type { BranchInfo } from "../bindings/BranchInfo";
 import type { Chat } from "../bindings/Chat";
 import type { ClaudeStatus } from "../bindings/ClaudeStatus";
 import type { CommitResult } from "../bindings/CommitResult";
 import type { Entry } from "../bindings/Entry";
 import type { FileDiff } from "../bindings/FileDiff";
 import type { FolderChangesView } from "../bindings/FolderChangesView";
+import type { GhStatus } from "../bindings/GhStatus";
 import type { NewFolder } from "../bindings/NewFolder";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
 import type { Preview } from "../bindings/Preview";
+import type { PrSummary } from "../bindings/PrSummary";
+import type { PullRequest } from "../bindings/PullRequest";
+import type { ReviewComment } from "../bindings/ReviewComment";
 import type { SendOptions } from "../bindings/SendOptions";
 import type { SessionInfo } from "../bindings/SessionInfo";
 import type { StoredEvent } from "../bindings/StoredEvent";
@@ -83,6 +88,28 @@ export const api = {
     invoke<null>("file_open_in_vscode", { folderId, path }),
   workspaceWatch: (workspaceId: string) => invoke<null>("workspace_watch", { workspaceId }),
   workspaceUnwatch: (workspaceId: string) => invoke<null>("workspace_unwatch", { workspaceId }),
+
+  ghStatus: (folderId: string) => invoke<GhStatus>("gh_status", { folderId }),
+  ghPr: (folderId: string) => invoke<PullRequest | null>("gh_pr", { folderId }),
+  ghRecentPrs: (folderId: string) => invoke<PrSummary[]>("gh_recent_prs", { folderId }),
+  ghReviewComments: (folderId: string, prUrl: string) =>
+    invoke<ReviewComment[]>("gh_review_comments", { folderId, prUrl }),
+  chatSetPr: (chatId: string, number: number, url: string, prState: string) =>
+    invoke<null>("chat_set_pr", { chatId, number, url, prState }),
+  ghCreatePr: (
+    folderId: string,
+    title: string,
+    body: string,
+    draft: boolean,
+    base: string | null,
+    chatId: string | null,
+  ) => invoke<PullRequest | null>("gh_create_pr", { folderId, title, body, draft, base, chatId }),
+  ghSignIn: (workspaceId: string, host: string) =>
+    invoke<SessionInfo>("gh_sign_in", { workspaceId, host }),
+  gitPush: (folderId: string) => invoke<boolean>("git_push", { folderId }),
+  gitBranchInfo: (folderId: string) => invoke<BranchInfo>("git_branch_info", { folderId }),
+  gitCommitsSince: (folderId: string, base: string) =>
+    invoke<string[]>("git_commits_since", { folderId, base }),
 
   gitChanges: (workspaceId: string) => invoke<FolderChangesView[]>("git_changes", { workspaceId }),
   gitFileDiff: (folderId: string, path: string) =>

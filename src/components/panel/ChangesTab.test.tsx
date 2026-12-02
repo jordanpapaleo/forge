@@ -5,6 +5,7 @@ import { useChatStore } from "../../store/chat";
 import { useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { backend, handle } from "../../test/backend";
+import { unsigned } from "../../test/fixtures";
 import { ChangesTab } from "./ChangesTab";
 
 const folders: FolderChangesView[] = [
@@ -12,6 +13,7 @@ const folders: FolderChangesView[] = [
     folderId: "f1",
     name: "reno-fitness-lab",
     path: "/code/reno-fitness-lab",
+    signing: unsigned,
     changes: {
       isRepo: true,
       branch: "feat/oauth",
@@ -40,6 +42,7 @@ const folders: FolderChangesView[] = [
     folderId: "f2",
     name: "notes",
     path: "/code/notes",
+    signing: unsigned,
     changes: { isRepo: false, branch: null, ahead: 0, files: [] },
   },
 ];
@@ -146,7 +149,12 @@ it("Commit & Push needs a message, commits the listed files, and shows a push er
 });
 
 it("with This chat only, Commit & Push commits just the visible files", async () => {
-  handle("git_commit_push", () => ({ commit: "abc1234", pushed: true, pushError: null }));
+  handle("git_commit_push", () => ({
+    commit: "abc1234",
+    pushed: true,
+    pushError: null,
+    signed: false,
+  }));
   render(<ChangesTab folders={folders} />);
   await userEvent.click(screen.getByRole("checkbox", { name: "This chat only" }));
   await userEvent.type(screen.getByLabelText("Commit message for reno-fitness-lab"), "Route only");
@@ -184,4 +192,50 @@ it("a failed push stays visible after the folder is clean, and shows as an error
       .getState()
       .toasts.some((t) => t.kind === "error" && /Push failed/.test(t.message)),
   ).toBe(true);
+});
+
+describe("signing", () => {
+  const onePassword = {
+    enabled: true,
+    format: "Ssh" as const,
+    program: "/Applications/1Password.app/Contents/MacOS/op-ssh-sign",
+    keyConfigured: true,
+    onePassword: true,
+  };
+  const signed = (s: FolderChangesView["signing"]) => [{ ...folders[0], signing: s }];
+
+  it("shows how commits are signed", () => {
+    const { rerender } = render(<ChangesTab folders={signed(onePassword)} />);
+    expect(screen.getByText("Signed · 1Password")).toBeInTheDocument();
+    rerender(
+      <ChangesTab folders={signed({ ...onePassword, onePassword: false, program: null })} />,
+    );
+    expect(screen.getByText("Signed · SSH")).toBeInTheDocument();
+    rerender(<ChangesTab folders={signed(unsigned)} />);
+    expect(screen.getByText("Unsigned")).toBeInTheDocument();
+  });
+
+  it("a workspace that requires signing blocks unsigned commits with how to fix it", async () => {
+    render(<ChangesTab folders={signed(unsigned)} requireSigned />);
+    await userEvent.type(screen.getByLabelText("Commit message for reno-fitness-lab"), "x");
+    expect(screen.getByRole("button", { name: "Commit & Push reno-fitness-lab" })).toBeDisabled();
+    expect(screen.getByText(/Signing isn't set up for this repo/)).toBeInTheDocument();
+  });
+
+  it("the commit toast says whether it was signed", async () => {
+    handle("git_commit_push", () => ({
+      commit: "abc1234",
+      pushed: true,
+      pushError: null,
+      signed: true,
+    }));
+    render(<ChangesTab folders={signed(onePassword)} requireSigned />);
+    await userEvent.type(screen.getByLabelText("Commit message for reno-fitness-lab"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Commit & Push reno-fitness-lab" }));
+    await vi.waitFor(() =>
+      expect(useToastStore.getState().toasts.at(-1)?.message).toBe(
+        "Committed abc1234 (signed) and pushed",
+      ),
+    );
+  });
 });

@@ -86,6 +86,7 @@ impl Env {
                 }],
                 model_override: None,
                 dev_command: None,
+                require_signed: false,
             })
             .unwrap();
         let chat = store.create_chat(&w.id, "New chat").unwrap();

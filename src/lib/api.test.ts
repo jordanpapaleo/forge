@@ -6,6 +6,7 @@ const input = {
   folders: [{ path: "/tmp/app", readOnly: false }],
   modelOverride: null,
   devCommand: null,
+  requireSigned: false,
 };
 
 it("workspaceCreate sends the input to workspace_create", async () => {

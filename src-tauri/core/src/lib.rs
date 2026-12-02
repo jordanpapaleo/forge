@@ -8,6 +8,7 @@ pub mod family_theme;
 pub mod files;
 pub mod folder_meta;
 pub mod git;
+pub mod github;
 pub mod pty;
 pub mod runtime;
 pub mod store;

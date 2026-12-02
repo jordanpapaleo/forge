@@ -9,6 +9,7 @@ import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { ChangesTab } from "../panel/ChangesTab";
 import { FilesTab } from "../panel/FilesTab";
+import { PrTab } from "../panel/PrTab";
 import { TerminalTab } from "../panel/TerminalTab";
 import { UsageTab } from "../panel/UsageTab";
 
@@ -92,7 +93,13 @@ export function RightPanel() {
       </div>
       <div role="tabpanel" className="flex min-h-0 flex-1 flex-col">
         {tab === "changes" ? (
-          <ChangesTab key={workspaceId ?? "none"} folders={changes.data} />
+          <ChangesTab
+            key={workspaceId ?? "none"}
+            folders={changes.data}
+            requireSigned={workspace?.requireSigned ?? false}
+          />
+        ) : tab === "pr" && workspace ? (
+          <PrTab key={workspace.id} workspace={workspace} />
         ) : tab === "usage" ? (
           chatId ? (
             <UsageTab chatId={chatId} />

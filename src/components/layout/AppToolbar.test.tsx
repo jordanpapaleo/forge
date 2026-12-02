@@ -53,3 +53,20 @@ it("Open in VS Code is hidden with no workspace", () => {
   render(<AppToolbar />);
   expect(screen.queryByRole("button", { name: "Open in VS Code" })).not.toBeInTheDocument();
 });
+
+it("the GitHub pill shows sign-in state and opens the PR tab", async () => {
+  const { handle } = await import("../../test/backend");
+  const { usePanelStore } = await import("../../store/panel");
+  handle("gh_status", () => ({
+    installed: true,
+    host: "github.com",
+    loggedIn: true,
+    repo: "o/r",
+    reason: null,
+  }));
+  useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+  render(<AppToolbar />);
+  const pill = await screen.findByRole("button", { name: "GitHub: signed in to github.com" });
+  await userEvent.click(pill);
+  expect(usePanelStore.getState().forWorkspace("w1").tab).toBe("pr");
+});

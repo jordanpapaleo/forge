@@ -64,3 +64,33 @@ it("never renders the previous workspace's data after a switch", async () => {
   await act(async () => resolveW2("data:w2"));
   expect(screen.getByText("data:w2")).toBeInTheDocument();
 });
+
+function KeyProbe({ k, load }: { k: string; load: () => Promise<string> }) {
+  const { data } = useScopedQuery(k, "w1", load);
+  return <div>{data ?? "…"}</div>;
+}
+
+it("data from one key is never shown for another key", async () => {
+  let resolveB: (v: string) => void = () => {};
+  const { rerender } = render(<KeyProbe k="pr:A" load={async () => "folder A"} />);
+  await screen.findByText("folder A");
+  rerender(<KeyProbe k="pr:B" load={() => new Promise<string>((r) => (resolveB = r))} />);
+  expect(screen.queryByText("folder A")).not.toBeInTheDocument();
+  await act(async () => resolveB("folder B"));
+  expect(screen.getByText("folder B")).toBeInTheDocument();
+});
+
+function Throttled({ load }: { load: () => Promise<string> }) {
+  const { data } = useScopedQuery("t", "w1", load, { minRefreshMs: 60_000 });
+  return <div>{data ?? "…"}</div>;
+}
+
+it("throttled queries ignore refreshes inside the window unless forced", async () => {
+  let n = 0;
+  render(<Throttled load={async () => `n${++n}`} />);
+  await screen.findByText("n1");
+  await act(async () => emitRefresh("w1"));
+  expect(screen.getByText("n1")).toBeInTheDocument();
+  await act(async () => emitRefresh("w1", { force: true }));
+  expect(await screen.findByText("n2")).toBeInTheDocument();
+});

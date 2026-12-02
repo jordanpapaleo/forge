@@ -66,6 +66,7 @@ mod tests {
             name: "RFL".into(),
             model_override: None,
             dev_command: None,
+            require_signed: false,
             folders: vec![
                 Folder {
                     id: "1".into(),

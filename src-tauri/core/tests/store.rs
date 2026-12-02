@@ -26,6 +26,7 @@ fn ws(name: &str, paths: Vec<PathBuf>) -> NewWorkspace {
             .collect(),
         model_override: None,
         dev_command: None,
+        require_signed: false,
     }
 }
 
@@ -205,7 +206,7 @@ fn reopen_db_keeps_data_and_user_version_matches_migrations() {
     }
     let store = Store::open(&db).unwrap();
     assert_eq!(store.list_workspaces().unwrap().len(), 1);
-    assert_eq!(store.schema_version().unwrap(), 2);
+    assert_eq!(store.schema_version().unwrap(), 3);
 }
 
 #[test]
@@ -297,6 +298,7 @@ fn update_workspace_renames_and_syncs_folders_in_one_go() {
                 ],
                 model_override: None,
                 dev_command: None,
+                require_signed: false,
             },
         )
         .unwrap();
@@ -322,4 +324,38 @@ fn update_workspace_validates_like_create() {
         .is_err());
     assert!(store.update_workspace(&w.id, ws("RFL", vec![])).is_err());
     assert_eq!(store.get_workspace(&w.id).unwrap().name, "RFL");
+}
+
+#[test]
+fn require_signed_round_trips_and_defaults_off() {
+    let (dir, store) = temp_store();
+    let w = store
+        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
+        .unwrap();
+    assert!(!w.require_signed);
+    let mut input = ws("RFL", vec![folder(&dir, "app")]);
+    input.require_signed = true;
+    let updated = store.update_workspace(&w.id, input).unwrap();
+    assert!(updated.require_signed);
+    assert!(store.get_workspace(&w.id).unwrap().require_signed);
+}
+
+#[test]
+fn chat_pr_link_round_trips() {
+    let (dir, store) = temp_store();
+    let w = store
+        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
+        .unwrap();
+    let chat = store.create_chat(&w.id, "c").unwrap();
+    assert_eq!(chat.pr_number, None);
+    store
+        .set_chat_pr(&chat.id, 142, "https://github.com/o/r/pull/142", "Open")
+        .unwrap();
+    let got = store.get_chat(&chat.id).unwrap();
+    assert_eq!(got.pr_number, Some(142));
+    assert_eq!(
+        got.pr_url.as_deref(),
+        Some("https://github.com/o/r/pull/142")
+    );
+    assert_eq!(got.pr_state.as_deref(), Some("Open"));
 }

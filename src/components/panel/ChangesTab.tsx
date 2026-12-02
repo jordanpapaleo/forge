@@ -34,13 +34,25 @@ export function useChatTouchedPaths(): Set<string> {
   }, [turns]);
 }
 
+function signingLabel(s: FolderChangesView["signing"]): string {
+  if (!s.enabled) return "Unsigned";
+  if (s.onePassword) return "Signed · 1Password";
+  return s.format === "Ssh"
+    ? "Signed · SSH"
+    : s.format === "X509"
+      ? "Signed · X.509"
+      : "Signed · GPG";
+}
+
 function FolderSection({
   folder,
   touched,
   chatOnly,
   selected,
   onSelect,
+  requireSigned,
 }: {
+  requireSigned: boolean;
   folder: FolderChangesView;
   touched: Set<string>;
   chatOnly: boolean;
@@ -51,6 +63,7 @@ function FolderSection({
   const [pushError, setPushError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { changes } = folder;
+  const blockedBySigning = requireSigned && !folder.signing.enabled;
   const byChat = (rel: string) => touched.has(`${folder.path}/${rel}`);
   const files = changes.files.filter((f) => !chatOnly || byChat(f.path));
   const added = changes.files.reduce((n, f) => n + f.added, 0);
@@ -69,12 +82,15 @@ function FolderSection({
       if (r.pushError) {
         useToastStore
           .getState()
-          .showToast(`Committed ${r.commit}. Push failed: ${r.pushError}`, "error");
+          .showToast(
+            `Committed ${r.commit} (${r.signed ? "signed" : "unsigned"}). Push failed: ${r.pushError}`,
+            "error",
+          );
       } else {
         useToastStore
           .getState()
           .showToast(
-            r.pushed ? `Committed ${r.commit} and pushed` : `Committed ${r.commit}`,
+            `Committed ${r.commit} (${r.signed ? "signed" : "unsigned"})${r.pushed ? " and pushed" : ""}`,
             "info",
           );
       }
@@ -96,6 +112,13 @@ function FolderSection({
         {changes.branch && (
           <span className="rounded bg-base-200 px-1.5 py-0.5 font-mono text-[11px] text-muted">
             {changes.branch}
+          </span>
+        )}
+        {changes.isRepo && (
+          <span
+            className={`rounded px-1.5 py-0.5 text-[11px] ${folder.signing.enabled ? "bg-success/15 text-success" : "bg-base-200 text-muted"}`}
+          >
+            {signingLabel(folder.signing)}
           </span>
         )}
         <span className="flex-1" />
@@ -147,11 +170,17 @@ function FolderSection({
               className="textarea textarea-sm w-full"
               onChange={(e) => setMessage(e.target.value)}
             />
+            {blockedBySigning && (
+              <p className="text-[12px] text-warning">
+                Signing isn't set up for this repo, and this workspace requires signed commits. See
+                Settings › Git.
+              </p>
+            )}
             <button
               type="button"
               aria-label={`Commit & Push ${folder.name}`}
               className="btn btn-primary btn-sm self-end"
-              disabled={busy || !message.trim() || files.length === 0}
+              disabled={busy || !message.trim() || files.length === 0 || blockedBySigning}
               onClick={commit}
             >
               Commit & Push
@@ -171,7 +200,13 @@ function FolderSection({
   );
 }
 
-export function ChangesTab({ folders }: { folders: FolderChangesView[] | null }) {
+export function ChangesTab({
+  folders,
+  requireSigned = false,
+}: {
+  folders: FolderChangesView[] | null;
+  requireSigned?: boolean;
+}) {
   const touched = useChatTouchedPaths();
   const [chatOnly, setChatOnly] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -195,6 +230,7 @@ export function ChangesTab({ folders }: { folders: FolderChangesView[] | null })
           chatOnly={chatOnly}
           selected={selected}
           onSelect={setSelected}
+          requireSigned={requireSigned}
         />
       ))}
     </div>

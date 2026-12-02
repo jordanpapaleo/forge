@@ -19,6 +19,7 @@ pub use workspaces::{Folder, NewFolder, NewWorkspace, Workspace};
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/001_init.sql"),
     include_str!("../../migrations/002_chat_events.sql"),
+    include_str!("../../migrations/003_git_github.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

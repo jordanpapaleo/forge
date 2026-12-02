@@ -164,3 +164,23 @@ fn close_workspace_ends_only_that_workspaces_sessions() {
     assert!(alive(b.pid.unwrap()));
     pty.close_all();
 }
+
+#[test]
+fn a_user_session_can_run_a_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = Arc::new(Collect::default());
+    let pty = PtyManager::new(sink.clone());
+    let s = pty
+        .open(spec(
+            dir.path(),
+            TermKind::User,
+            Some("echo signed-in-$((1+1))"),
+        ))
+        .unwrap();
+    assert_eq!(s.kind, TermKind::User);
+    assert_eq!(s.title, "echo signed-in-$((1+1))");
+    wait("output", || {
+        sink.out.lock().unwrap().contains("signed-in-2")
+    });
+    pty.close_all();
+}

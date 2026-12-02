@@ -2,8 +2,9 @@
 // Layout and controls match Helm's and Judgement's AppToolbar.
 import { Icon } from "@iconify/react";
 import { api } from "../../lib/api";
+import { useScopedQuery } from "../../lib/scoped-query";
 import { useLayoutStore } from "../../store/layout";
-import { useCurrentPanel, usePanelStore } from "../../store/panel";
+import { openPanel, useCurrentPanel, usePanelStore } from "../../store/panel";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -31,6 +32,40 @@ function Breadcrumb() {
         </>
       )}
     </div>
+  );
+}
+
+/** GitHub sign-in state for the current workspace's primary folder (W1.1). */
+function GitHubPill() {
+  const entry = useUIStore((s) => s.history[s.index]);
+  const workspaceId = entry.view === "home" ? null : entry.workspaceId;
+  const folderId = useWorkspacesStore(
+    (s) => s.workspaces.find((w) => w.id === workspaceId)?.folders[0]?.id ?? null,
+  );
+  const status = useScopedQuery(
+    `gh:${folderId}`,
+    workspaceId,
+    () => (folderId ? api.ghStatus(folderId) : Promise.resolve(null)),
+    { minRefreshMs: 60_000 },
+  ).data;
+  if (!status?.installed || !status.host) return null;
+  const label = status.loggedIn
+    ? `GitHub: signed in to ${status.host}`
+    : `GitHub: not signed in to ${status.host}`;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() => openPanel("pr")}
+      className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] hover:bg-base-200"
+    >
+      <span
+        aria-hidden="true"
+        className={`h-2 w-2 rounded-full ${status.loggedIn ? "bg-success" : "bg-base-300"}`}
+      />
+      GitHub
+    </button>
   );
 }
 
@@ -109,6 +144,7 @@ export function AppToolbar({ trailing }: { trailing?: React.ReactNode }) {
       >
         <Breadcrumb />
       </div>
+      <GitHubPill />
       <OpenInVsCode />
       {trailing}
       <button

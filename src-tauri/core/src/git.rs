@@ -90,6 +90,94 @@ pub struct CommitResult {
     pub commit: String,
     pub pushed: bool,
     pub push_error: Option<String>,
+    /// The commit carries a signature (GitHub does the verifying).
+    pub signed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub enum SigningFormat {
+    Gpg,
+    Ssh,
+    X509,
+}
+
+/// How this repo's commits get signed, read from the effective git config.
+/// Forge never signs: `git commit` does, through the user's setup.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SigningInfo {
+    /// `commit.gpgsign`
+    pub enabled: bool,
+    pub format: SigningFormat,
+    /// The signing program, when configured (e.g. 1Password's op-ssh-sign).
+    pub program: Option<String>,
+    /// `user.signingkey` is set (the key itself is never read).
+    pub key_configured: bool,
+    pub one_password: bool,
+}
+
+pub fn signing(folder: &Path) -> SigningInfo {
+    let get = |key: &str| git_text(folder, &["config", "--get", key]).filter(|v| !v.is_empty());
+    let format = match get("gpg.format").as_deref() {
+        Some("ssh") => SigningFormat::Ssh,
+        Some("x509") => SigningFormat::X509,
+        _ => SigningFormat::Gpg,
+    };
+    let program = match format {
+        SigningFormat::Ssh => get("gpg.ssh.program"),
+        SigningFormat::X509 => get("gpg.x509.program"),
+        SigningFormat::Gpg => get("gpg.program"),
+    };
+    SigningInfo {
+        // --type=bool so yes/on/1/True all read as true.
+        enabled: git_text(
+            folder,
+            &["config", "--type=bool", "--get", "commit.gpgsign"],
+        )
+        .is_some_and(|v| v == "true"),
+        format,
+        one_password: program
+            .as_deref()
+            .is_some_and(|p| p.ends_with("op-ssh-sign")),
+        program,
+        key_configured: get("user.signingkey").is_some(),
+    }
+}
+
+/// Whether a commit object carries a signature.
+pub fn is_signed(folder: &Path, rev: &str) -> bool {
+    git(folder, &["cat-file", "commit", rev], TIMEOUT)
+        .filter(|o| o.ok)
+        .is_some_and(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .take_while(|l| !l.is_empty())
+                .any(|l| l.starts_with("gpgsig"))
+        })
+}
+
+/// Turns git's signing failures into one clear message. A failing signer
+/// often prints nothing itself; git then only says it couldn't write the
+/// commit object, so that counts when signing is on.
+fn signing_error(stderr: &str, signing_enabled: bool) -> Option<String> {
+    let lower = stderr.to_lowercase();
+    let named = ["failed to sign", "gpg failed", "ssh-keygen", "op-ssh-sign"]
+        .iter()
+        .any(|s| lower.contains(s));
+    let object = signing_enabled && lower.contains("failed to write commit object");
+    (named || object).then(|| {
+        let detail = stderr
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && *l != "error:")
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!(
+            "Signing failed — the commit wasn't made. Check that your signing app (e.g. 1Password) is unlocked and allowed this commit. ({detail})"
+        )
+    })
 }
 
 struct Out {
@@ -373,6 +461,23 @@ pub fn file_diff(folder: &Path, rel: &str) -> FileDiff {
         .unwrap_or_default()
 }
 
+/// `commit_and_push`, but refuses up front — before staging anything — when
+/// the workspace requires signed commits and this repo doesn't sign.
+pub fn commit_and_push_checked(
+    folder: &Path,
+    paths: &[String],
+    message: &str,
+    require_signed: bool,
+) -> Result<CommitResult, String> {
+    if require_signed && !signing(folder).enabled {
+        return Err(
+            "This workspace requires signed commits, but signing isn't set up for this repo. See Settings › Git."
+                .into(),
+        );
+    }
+    commit_and_push(folder, paths, message)
+}
+
 /// Stages exactly `paths`, commits them with `message`, then pushes the
 /// current branch. A failed push keeps the commit and reports the error.
 pub fn commit_and_push(
@@ -418,9 +523,11 @@ pub fn commit_and_push(
     // Pre-commit hooks can take a while.
     let committed = git(folder, &commit, PUSH_TIMEOUT).ok_or("git commit timed out")?;
     if !committed.ok {
-        return Err(committed.stderr.trim().to_string());
+        return Err(signing_error(&committed.stderr, signing(folder).enabled)
+            .unwrap_or_else(|| committed.stderr.trim().to_string()));
     }
     let hash = git_text(folder, &["rev-parse", "--short=7", "HEAD"]).unwrap_or_default();
+    let signed = is_signed(folder, "HEAD");
 
     let has_upstream = git(
         folder,
@@ -443,6 +550,7 @@ pub fn commit_and_push(
             commit: hash,
             pushed: false,
             push_error: Some("No remote to push to.".into()),
+            signed,
         });
     };
     let args: Vec<&str> = push.iter().map(String::as_str).collect();
@@ -451,16 +559,19 @@ pub fn commit_and_push(
             commit: hash,
             pushed: true,
             push_error: None,
+            signed,
         }),
         Some(o) => Ok(CommitResult {
             commit: hash,
             pushed: false,
             push_error: Some(o.stderr.trim().to_string()),
+            signed,
         }),
         None => Ok(CommitResult {
             commit: hash,
             pushed: false,
             push_error: Some("Push timed out.".into()),
+            signed,
         }),
     }
 }

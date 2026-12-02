@@ -244,6 +244,7 @@ pub fn git_changes(
                 .unwrap_or_default(),
             path: f.path.display().to_string(),
             changes: forge_core::git::changes(&f.path),
+            signing: forge_core::git::signing(&f.path),
         })
         .collect())
 }
@@ -267,7 +268,18 @@ pub fn git_commit_push(
     paths: Vec<String>,
     message: String,
 ) -> CmdResult<forge_core::git::CommitResult> {
-    forge_core::git::commit_and_push(&folder_path(&state, &folder_id)?, &paths, &message)
+    let workspace_id = state.store.folder_workspace(&folder_id).map_err(err)?;
+    let require_signed = state
+        .store
+        .get_workspace(&workspace_id)
+        .map_err(err)?
+        .require_signed;
+    forge_core::git::commit_and_push_checked(
+        &folder_path(&state, &folder_id)?,
+        &paths,
+        &message,
+        require_signed,
+    )
 }
 
 #[tauri::command(async)]
@@ -443,4 +455,149 @@ pub fn agents_reload<R: Runtime>(
 ) -> CmdResult<forge_core::agents_config::AgentsConfig> {
     state.supervisor.close_idle_chats();
     agents_scan(&app)
+}
+
+/// `gh` on the login PATH (a missing path reads as "not installed").
+fn gh_bin() -> PathBuf {
+    forge_core::env::which("gh", &forge_core::env::login_path())
+        .unwrap_or_else(|| PathBuf::from("/nonexistent/gh"))
+}
+
+#[tauri::command(async)]
+pub fn gh_status(
+    state: State<'_, AppState>,
+    folder_id: String,
+) -> CmdResult<forge_core::github::GhStatus> {
+    Ok(forge_core::github::status(
+        &folder_path(&state, &folder_id)?,
+        &gh_bin(),
+    ))
+}
+
+#[tauri::command(async)]
+pub fn gh_pr(
+    state: State<'_, AppState>,
+    folder_id: String,
+) -> CmdResult<Option<forge_core::github::PullRequest>> {
+    forge_core::github::pr_for_branch(&folder_path(&state, &folder_id)?, &gh_bin())
+}
+
+#[tauri::command(async)]
+pub fn gh_recent_prs(
+    state: State<'_, AppState>,
+    folder_id: String,
+) -> CmdResult<Vec<forge_core::github::PrSummary>> {
+    forge_core::github::recent_prs(&folder_path(&state, &folder_id)?, &gh_bin(), 5)
+}
+
+#[tauri::command(async)]
+pub fn gh_review_comments(
+    state: State<'_, AppState>,
+    folder_id: String,
+    pr_url: String,
+) -> CmdResult<Vec<forge_core::github::ReviewComment>> {
+    forge_core::github::review_comments(&folder_path(&state, &folder_id)?, &gh_bin(), &pr_url)
+}
+
+/// Opens a PR for the folder's branch and, when a chat is given, links them.
+#[tauri::command(async)]
+pub fn gh_create_pr(
+    state: State<'_, AppState>,
+    folder_id: String,
+    title: String,
+    body: String,
+    draft: bool,
+    base: Option<String>,
+    chat_id: Option<String>,
+) -> CmdResult<Option<forge_core::github::PullRequest>> {
+    let folder = folder_path(&state, &folder_id)?;
+    // A PR needs the branch on the remote.
+    let info = forge_core::github::branch_info(&folder);
+    if !info.has_upstream || info.ahead > 0 {
+        forge_core::github::push(&folder)?;
+    }
+    forge_core::github::create_pr(&folder, &gh_bin(), &title, &body, draft, base.as_deref())?;
+    let pr = forge_core::github::pr_for_branch(&folder, &gh_bin())?;
+    if let (Some(chat), Some(pr)) = (chat_id, &pr) {
+        let state_name = format!("{:?}", pr.state);
+        state
+            .store
+            .set_chat_pr(&chat, pr.number as i64, &pr.url, &state_name)
+            .map_err(err)?;
+    }
+    Ok(pr)
+}
+
+#[tauri::command(async)]
+pub fn git_push(state: State<'_, AppState>, folder_id: String) -> CmdResult<bool> {
+    forge_core::github::push(&folder_path(&state, &folder_id)?)
+}
+
+#[tauri::command(async)]
+pub fn git_branch_info(
+    state: State<'_, AppState>,
+    folder_id: String,
+) -> CmdResult<forge_core::github::BranchInfo> {
+    Ok(forge_core::github::branch_info(&folder_path(
+        &state, &folder_id,
+    )?))
+}
+
+#[tauri::command(async)]
+pub fn git_commits_since(
+    state: State<'_, AppState>,
+    folder_id: String,
+    base: String,
+) -> CmdResult<Vec<String>> {
+    Ok(forge_core::github::commits_since(
+        &folder_path(&state, &folder_id)?,
+        &base,
+    ))
+}
+
+/// Runs `gh auth login` for a host in a Terminal tab session (browser flow).
+#[tauri::command(async)]
+pub fn gh_sign_in(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    host: String,
+) -> CmdResult<forge_core::pty::SessionInfo> {
+    let ws = state.store.get_workspace(&workspace_id).map_err(err)?;
+    let primary = ws
+        .folders
+        .first()
+        .ok_or("This workspace has no folders.")?
+        .path
+        .clone();
+    let host = host.trim();
+    if host.is_empty()
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
+    {
+        return Err("Invalid GitHub host.".into());
+    }
+    state.pty.open(forge_core::pty::OpenSpec {
+        workspace_id,
+        cwd: primary,
+        kind: forge_core::pty::TermKind::User,
+        command: Some(format!("gh auth login --hostname {host} --web")),
+        shell: None,
+        path_env: forge_core::env::login_path(),
+    })
+}
+
+/// Updates a chat's linked PR state (e.g. after it merges).
+#[tauri::command(async)]
+pub fn chat_set_pr(
+    state: State<'_, AppState>,
+    chat_id: String,
+    number: i64,
+    url: String,
+    pr_state: String,
+) -> CmdResult<()> {
+    state
+        .store
+        .set_chat_pr(&chat_id, number, &url, &pr_state)
+        .map_err(err)
 }

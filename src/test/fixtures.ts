@@ -7,6 +7,7 @@ export function workspace(overrides: Partial<WorkspaceView> = {}): WorkspaceView
     name: "reno-fitness-lab",
     modelOverride: null,
     devCommand: null,
+    requireSigned: false,
     folders: [
       {
         id: "f1",
@@ -39,6 +40,17 @@ export function chat(overrides: Partial<Chat> = {}): Chat {
     model: null,
     status: "idle",
     updatedAt: new Date().toISOString(),
+    prNumber: null,
+    prUrl: null,
+    prState: null,
     ...overrides,
   };
 }
+
+export const unsigned = {
+  enabled: false,
+  format: "Gpg" as const,
+  program: null,
+  keyConfigured: false,
+  onePassword: false,
+};

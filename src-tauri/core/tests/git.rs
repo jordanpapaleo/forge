@@ -251,3 +251,122 @@ fn folder_inside_a_bigger_repo_sees_only_its_files_with_relative_paths() {
         "{left:?}"
     );
 }
+
+/// A repo that signs commits with a fresh SSH key (no agent, no passphrase).
+fn signing_repo() -> tempfile::TempDir {
+    let dir = repo();
+    let key = dir.path().join(".testkey");
+    let out = Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .arg(&key)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    // Keep the key out of the commits under test.
+    write(dir.path(), ".git/info/exclude", ".testkey\n.testkey.pub\n");
+    sh(dir.path(), &["config", "gpg.format", "ssh"]);
+    sh(
+        dir.path(),
+        &["config", "user.signingkey", key.to_str().unwrap()],
+    );
+    sh(dir.path(), &["config", "commit.gpgsign", "true"]);
+    dir
+}
+
+#[test]
+fn signing_reports_ssh_with_key() {
+    let dir = signing_repo();
+    let s = git::signing(dir.path());
+    assert!(s.enabled && s.key_configured && !s.one_password);
+    assert_eq!(s.format, git::SigningFormat::Ssh);
+}
+
+#[test]
+fn signing_detects_1password_program() {
+    let dir = repo();
+    sh(dir.path(), &["config", "gpg.format", "ssh"]);
+    sh(dir.path(), &["config", "commit.gpgsign", "true"]);
+    sh(
+        dir.path(),
+        &[
+            "config",
+            "gpg.ssh.program",
+            "/Applications/1Password.app/Contents/MacOS/op-ssh-sign",
+        ],
+    );
+    sh(
+        dir.path(),
+        &["config", "user.signingkey", "ssh-ed25519 AAAAexample"],
+    );
+    let s = git::signing(dir.path());
+    assert!(s.one_password && s.enabled && s.key_configured);
+}
+
+#[test]
+fn unsigned_repo_reports_signing_off_and_unsigned_commits() {
+    let dir = repo();
+    write(dir.path(), "a.txt", "1\n");
+    let r = git::commit_and_push(dir.path(), &["a.txt".into()], "Plain").unwrap();
+    assert!(!r.signed);
+    assert!(!git::is_signed(dir.path(), "HEAD"));
+    assert!(!git::signing(dir.path()).enabled);
+}
+
+#[test]
+fn ssh_signed_commit_has_signature() {
+    let dir = signing_repo();
+    write(dir.path(), "a.txt", "1\n");
+    let r = git::commit_and_push(dir.path(), &["a.txt".into()], "Signed").unwrap();
+    assert!(r.signed, "commit should be signed");
+    assert!(git::is_signed(dir.path(), "HEAD"));
+}
+
+#[test]
+fn failing_signer_errors_and_commits_nothing() {
+    let dir = signing_repo();
+    sh(dir.path(), &["config", "gpg.ssh.program", "/usr/bin/false"]);
+    write(dir.path(), "a.txt", "1\n");
+    let err = git::commit_and_push(dir.path(), &["a.txt".into()], "Should fail").unwrap_err();
+    assert!(err.starts_with("Signing failed"), "{err}");
+    let head = Command::new("git")
+        .args([
+            "-C",
+            dir.path().to_str().unwrap(),
+            "rev-parse",
+            "--verify",
+            "-q",
+            "HEAD",
+        ])
+        .status()
+        .unwrap();
+    assert!(!head.success(), "an unsigned commit was made");
+}
+
+#[test]
+fn gpgsign_yes_counts_as_on() {
+    let dir = repo();
+    sh(dir.path(), &["config", "commit.gpgsign", "yes"]);
+    assert!(git::signing(dir.path()).enabled);
+}
+
+#[test]
+fn require_signed_refuses_before_staging_when_signing_is_off() {
+    let dir = repo();
+    write(dir.path(), "a.txt", "1\n");
+    let err = git::commit_and_push_checked(dir.path(), &["a.txt".into()], "x", true).unwrap_err();
+    assert!(err.contains("requires signed commits"), "{err}");
+    let staged = Command::new("git")
+        .args([
+            "-C",
+            dir.path().to_str().unwrap(),
+            "diff",
+            "--cached",
+            "--name-only",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&staged.stdout).trim().is_empty(),
+        "something was staged"
+    );
+}
