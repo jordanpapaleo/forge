@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forge · Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+.hb button,.hb input,.hb select{font:inherit;color:inherit}
+.hb button{cursor:pointer}
+.hb :focus-visible{outline:2px solid var(--p);outline-offset:1px}
+.hb-sw{appearance:none;-webkit-appearance:none;width:34px;height:20px;border-radius:999px;background:var(--b3);border:1px solid var(--border);position:relative;cursor:pointer;flex-shrink:0;margin:0}
+.hb-sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--bc);opacity:.6;transition:transform .15s}
+.hb-sw:checked{background:var(--p);border-color:var(--p)}
+.hb-sw:checked::after{transform:translateX(14px);background:var(--pc);opacity:1}
+</style>
+</helmet>
+<div class="hb" style="width: 100%; height: 900px; position: relative; overflow: hidden; background: var(--b1); color: var(--bc); font-family: Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; font-size: 13px; line-height: 1.45; --b1: {{t.b1}}; --b2: {{t.b2}}; --b3: {{t.b3}}; --bc: {{t.bc}}; --p: {{t.p}}; --pc: {{t.pc}}; --pt: {{t.pt}}; --ac: {{t.ac}}; --ok: {{t.ok}}; --warn: {{t.warn}}; --err: {{t.err}}; --muted: color-mix(in oklab, var(--bc) 64%, transparent); --border: color-mix(in oklab, var(--bc) 10%, transparent); --mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace">
+
+<!-- dimmed workspace behind the modal -->
+<div aria-hidden="true" style="position: absolute; inset: 0; display: flex; flex-direction: column">
+<div style="height: 40px; border-bottom: 1px solid var(--border)"></div>
+<div style="flex: 1; display: flex"><div style="width: 264px; border-right: 1px solid var(--border)"></div><div style="flex: 1"></div><div style="width: 500px; border-left: 1px solid var(--border); background: var(--b3)"></div></div>
+</div>
+<div style="position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; justify-content: center; align-items: flex-start; padding: 64px 16px 0">
+
+<div role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 760px; max-height: 760px; display: flex; flex-direction: column; border-radius: 16px; border: 1px solid var(--border); background: var(--b2); box-shadow: 0 24px 60px rgba(0,0,0,.35)">
+<div style="position: relative; display: flex; align-items: center; justify-content: center; padding: 16px 24px; border-bottom: 1px solid var(--border)">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Settings</h2>
+<a href="Main.dc.html" aria-label="Close settings" style="position: absolute; right: 16px; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></a>
+</div>
+<div role="tablist" aria-label="Settings sections" style="display: flex; flex-wrap: wrap; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--border)">
+<button type="button" role="tab" aria-selected="{{sel.models}}" onClick="{{goModels}}" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 0; background: transparent; {{tabStyle.models}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="7" width="14" height="12" rx="3"></rect><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"></path></svg>Models</button>
+<button type="button" role="tab" aria-selected="{{sel.integrations}}" onClick="{{goIntegrations}}" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 0; background: transparent; {{tabStyle.integrations}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"></path></svg>Integrations</button>
+<button type="button" role="tab" aria-selected="{{sel.typography}}" onClick="{{goTypography}}" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 0; background: transparent; {{tabStyle.typography}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h11v2M9.5 5v14M7 19h5M14 13v-1h7v1M17.5 12v7M16 19h3"></path></svg>Typography</button>
+<button type="button" role="tab" aria-selected="{{sel.themes}}" onClick="{{goThemes}}" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 0; background: transparent; {{tabStyle.themes}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-1.2-1-1.5-1-2.5s.7-1.5 1.7-1.5H17a4 4 0 0 0 4-4c0-4.7-4-8.5-9-8.5z"></path><circle cx="7.5" cy="11" r="1"></circle><circle cx="10.5" cy="7.5" r="1"></circle><circle cx="15" cy="8" r="1"></circle></svg>Themes</button>
+<button type="button" role="tab" aria-selected="{{sel.general}}" onClick="{{goGeneral}}" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 0; background: transparent; {{tabStyle.general}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 4v6M6 14v6M12 4v2M12 10v10M18 4v10M18 18v2M4 12h4M10 8h4M16 16h4"></path></svg>General</button>
+</div>
+
+<div style="overflow-y: auto; padding: 24px">
+
+<!-- Models -->
+<sc-if value="{{sel.models}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<section style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--border)">
+<div style="display: flex; align-items: baseline"><h3 style="margin: 0; flex: 1; font-size: 13px; font-weight: 600">Providers</h3><button type="button" style="border: 0; background: transparent; padding: 0; font-size: 12px; color: var(--pt)">+ Add provider</button></div>
+<div style="border: 1px solid var(--border); border-radius: 10px; background: var(--b1); overflow: hidden">
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border)"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; font-weight: 700">A</span><div style="flex: 1"><div style="font-weight: 600">Anthropic</div><div style="font-size: 12px; color: var(--muted)">Claude account · subscription usage</div></div><span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ok)"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: var(--ok)"></span>Signed in</span><button type="button" style="height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: transparent; font-size: 12px">Sign out</button></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border)"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; font-weight: 700">O</span><div style="flex: 1"><div style="font-weight: 600">OpenAI</div><div style="font-size: 12px; color: var(--muted)">API key in Keychain · billed to your API account</div></div><span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ok)"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: var(--ok)"></span>Key saved</span><button type="button" style="height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: transparent; font-size: 12px">Replace</button></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border)"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="4" width="16" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></span><div style="flex: 1"><div style="font-weight: 600">Local · Ollama</div><div style="font-family: var(--mono); font-size: 11.5px; color: var(--muted)">http://localhost:11434 · 3 models</div></div><span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ok)"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: var(--ok)"></span>Reachable</span><button type="button" style="height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: transparent; font-size: 12px">Edit</button></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 14px"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; font-weight: 700">R</span><div style="flex: 1"><div style="font-weight: 600">OpenRouter</div><div style="font-size: 12px; color: var(--muted)">Not connected</div></div><button type="button" style="height: 28px; padding: 0 10px; border-radius: 7px; border: 0; background: var(--bc); color: var(--b1); font-weight: 600; font-size: 12px">Add key</button></div>
+</div>
+</section>
+<section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 600">Default model</span><select style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--b1)"><option>Claude Opus 5.5</option><option>Claude Sonnet</option><option>Local · qwen-coder</option></select><span style="font-size: 12px; color: var(--muted)">Workspaces can override this.</span></label>
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 600">Fast model</span><select style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--b1)"><option>Claude Haiku</option><option>Local · qwen-coder</option></select><span style="font-size: 12px; color: var(--muted)">Chat titles, summaries and commit messages.</span></label>
+</section>
+</div>
+</sc-if>
+
+<!-- Integrations -->
+<sc-if value="{{sel.integrations}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<section style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--border)">
+<div style="display: flex; align-items: center; gap: 12px"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; color: var(--pt)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="7"></circle><circle cx="12" cy="12" r="2"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg></span><div style="flex: 1"><h3 style="margin: 0; font-size: 13px; font-weight: 600">Helm</h3><div style="font-size: 12px; color: var(--muted)">Notes as context; chat summaries saved back</div></div><input type="checkbox" class="hb-sw" role="switch" aria-label="Helm" checked></div>
+<label style="display: flex; align-items: center; gap: 10px; padding-left: 42px"><span style="flex: 1">@mention Helm notes in chats</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+<label style="display: flex; align-items: center; gap: 10px; padding-left: 42px"><span style="flex: 1">Pin a Helm note in the side panel</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--border)">
+<div style="display: flex; align-items: center; gap: 12px"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; color: var(--ac)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M7 20h10M4 8h16M4 8l-2.5 6h5zM20 8l-2.5 6h5z"></path></svg></span><div style="flex: 1"><h3 style="margin: 0; font-size: 13px; font-weight: 600">Judgement</h3><div style="font-size: 12px; color: var(--muted)">Human-approved guidance recalled for the agent</div></div><input type="checkbox" class="hb-sw" role="switch" aria-label="Judgement" checked></div>
+<label style="display: flex; align-items: center; gap: 10px; padding-left: 42px"><span style="flex: 1">Recall before edits</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+<label style="display: flex; align-items: center; gap: 10px; padding-left: 42px"><span style="flex: 1">Send corrections to Learnings for review</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline"><h3 style="margin: 0; flex: 1; font-size: 13px; font-weight: 600">MCP servers</h3><button type="button" style="border: 0; background: transparent; padding: 0; font-size: 12px; color: var(--pt)">+ Add server</button></div>
+<div style="border: 1px solid var(--border); border-radius: 10px; background: var(--b1); font-size: 12.5px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border)"><span style="flex: 1; font-family: var(--mono); font-size: 12px">helm-mcp</span><span style="color: var(--muted)">14 tools</span><input type="checkbox" class="hb-sw" role="switch" aria-label="helm-mcp" checked></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 14px"><span style="flex: 1; font-family: var(--mono); font-size: 12px">github</span><span style="color: var(--muted)">Needs sign-in</span><input type="checkbox" class="hb-sw" role="switch" aria-label="github"></div>
+</div>
+</section>
+</div>
+</sc-if>
+
+<!-- Typography -->
+<sc-if value="{{sel.typography}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<label style="display: flex; align-items: center; gap: 16px"><span style="width: 160px; font-weight: 600">Chat text size</span><input type="range" min="12" max="18" value="14" style="flex: 1; accent-color: var(--p)"><span style="width: 40px; text-align: right; color: var(--muted)">14 px</span></label>
+<label style="display: flex; align-items: center; gap: 16px"><span style="width: 160px; font-weight: 600">Code &amp; terminal font</span><select style="flex: 1; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--b1)"><option>JetBrains Mono</option><option>SF Mono</option><option>Menlo</option></select></label>
+<label style="display: flex; align-items: center; gap: 16px"><span style="width: 160px; font-weight: 600">Terminal size</span><input type="range" min="10" max="16" value="12" style="flex: 1; accent-color: var(--p)"><span style="width: 40px; text-align: right; color: var(--muted)">12 px</span></label>
+</div>
+</sc-if>
+
+<!-- Themes -->
+<sc-if value="{{sel.themes}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; color: var(--muted)">Shared with Helm and Judgement — pick one and all three match.</p>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{themeList}}" as="th" hint-placeholder-count="4">
+<button type="button" onClick="{{th.pick}}" aria-pressed="{{th.on}}" style="display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 12px; background: transparent; text-align: left; {{th.ring}}">
+<span aria-hidden="true" style="height: 64px; border-radius: 8px; display: flex; overflow: hidden; border: 1px solid var(--border); background: {{th.b1}}"><span style="width: 28%; background: {{th.b3}}"></span><span style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 8px"><span style="height: 5px; width: 70%; border-radius: 3px; background: {{th.bc}}; opacity: .5"></span><span style="height: 12px; width: 40%; border-radius: 4px; background: {{th.p}}"></span></span></span>
+<span style="font-weight: 600; font-size: 12.5px; padding: 0 2px">{{th.name}}</span>
+</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<!-- General -->
+<sc-if value="{{sel.general}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Open at login</span><input type="checkbox" class="hb-sw" role="switch"></label>
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Restore last workspace on launch</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Install the <code style="font-family: var(--mono); font-size: 12px">forge</code> shell command</span><button type="button" style="height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: transparent; font-size: 12px">Install</button></label>
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Updates</span><select style="height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--b1); font-size: 12px"><option>Stable</option><option>Beta</option></select></label>
+<a href="Setup.dc.html" style="align-self: flex-start; font-size: 12px; color: var(--pt)">Run first-run setup again</a>
+</div>
+</sc-if>
+
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Dark","Light","Dracula","Nord"],"default":"Dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  themes() { return {
+    Dark: { b1: 'oklch(25.33% .016 252.42)', b2: 'oklch(23.26% .014 253.1)', b3: 'oklch(21.15% .012 254.09)', bc: 'oklch(97.807% .029 256.847)', p: 'oklch(58% .233 277.117)', pc: 'oklch(96% .018 272.314)', pt: 'oklch(74% .15 277)', ac: 'oklch(77% .152 181.912)', ok: 'oklch(76% .177 163.223)', warn: 'oklch(82% .189 84.429)', err: 'oklch(71% .194 13.428)' },
+    Light: { b1: 'oklch(100% 0 0)', b2: 'oklch(98% 0 0)', b3: 'oklch(95% 0 0)', bc: 'oklch(21% .006 285.885)', p: 'oklch(45% .24 277.023)', pc: 'oklch(93% .034 272.788)', pt: 'oklch(45% .24 277.023)', ac: 'oklch(50% .1 185)', ok: 'oklch(50% .13 163)', warn: 'oklch(55% .13 65)', err: 'oklch(53% .2 20)' },
+    Dracula: { b1: 'oklch(28.822% .022 277.508)', b2: 'oklch(26.805% .02 277.508)', b3: 'oklch(24.787% .019 277.508)', bc: 'oklch(97.747% .007 106.545)', p: 'oklch(75.461% .183 346.812)', pc: 'oklch(15% .036 346)', pt: 'oklch(75.461% .183 346.812)', ac: 'oklch(83.392% .124 66.558)', ok: 'oklch(80% .18 150)', warn: 'oklch(85% .16 90)', err: 'oklch(72% .19 20)' },
+    Nord: { b1: 'oklch(95.127% .007 260.731)', b2: 'oklch(93.299% .01 261.788)', b3: 'oklch(89.925% .016 262.749)', bc: 'oklch(32.437% .022 264.182)', p: 'oklch(59.435% .077 254.027)', pc: 'oklch(11.887% .015 254)', pt: 'oklch(45% .08 254)', ac: 'oklch(48% .06 217)', ok: 'oklch(48% .1 150)', warn: 'oklch(52% .11 70)', err: 'oklch(50% .14 20)' }
+  }; }
+  renderVals() {
+    var self = this;
+    var all = this.themes();
+    var tab = this.state.tab || 'models';
+    var theme = this.state.theme || this.props.theme || 'Dark';
+    var on = 'border-bottom: 2px solid var(--p); font-weight: 600; opacity: 1';
+    var off = 'border-bottom: 2px solid transparent; opacity: .72';
+    var sel = {}, tabStyle = {};
+    ['models', 'integrations', 'typography', 'themes', 'general'].forEach(function (id) { sel[id] = id === tab; tabStyle[id] = id === tab ? on : off; });
+    var go = function (id) { return function () { self.setState({ tab: id }); }; };
+    return {
+      t: all[theme] || all.Dark,
+      sel: sel, tabStyle: tabStyle,
+      goModels: go('models'), goIntegrations: go('integrations'), goTypography: go('typography'), goThemes: go('themes'), goGeneral: go('general'),
+      themeList: Object.keys(all).map(function (name) {
+        var th = all[name];
+        return { name: name, b1: th.b1, b3: th.b3, bc: th.bc, p: th.p, on: name === theme,
+          ring: name === theme ? 'border: 2px solid var(--p)' : 'border: 2px solid var(--border)',
+          pick: function () { self.setState({ theme: name }); } };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

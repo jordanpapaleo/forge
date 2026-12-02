@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forge · First-run setup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+.hb button,.hb input,.hb select{font:inherit;color:inherit}
+.hb button{cursor:pointer}
+.hb :focus-visible{outline:2px solid var(--p);outline-offset:1px}
+.hb-sw{appearance:none;-webkit-appearance:none;width:34px;height:20px;border-radius:999px;background:var(--b3);border:1px solid var(--border);position:relative;cursor:pointer;flex-shrink:0;margin:0}
+.hb-sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--bc);opacity:.6;transition:transform .15s}
+.hb-sw:checked{background:var(--p);border-color:var(--p)}
+.hb-sw:checked::after{transform:translateX(14px);background:var(--pc);opacity:1}
+.hb-card:hover{border-color:color-mix(in oklab,var(--bc) 25%,transparent)}
+</style>
+</helmet>
+<div class="hb" style="width: 100%; height: 900px; display: flex; flex-direction: column; overflow: hidden; background: var(--b1); color: var(--bc); font-family: Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; font-size: 13px; line-height: 1.45; --b1: {{t.b1}}; --b2: {{t.b2}}; --b3: {{t.b3}}; --bc: {{t.bc}}; --p: {{t.p}}; --pc: {{t.pc}}; --pt: {{t.pt}}; --ac: {{t.ac}}; --ok: {{t.ok}}; --warn: {{t.warn}}; --err: {{t.err}}; --muted: color-mix(in oklab, var(--bc) 64%, transparent); --border: color-mix(in oklab, var(--bc) 10%, transparent); --mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace">
+
+<div style="height: 40px; flex-shrink: 0; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--border)">
+<div aria-hidden="true" style="display: flex; gap: 8px">
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #28c840"></span>
+</div>
+<span style="flex: 1; text-align: center; color: var(--muted)">Welcome to Forge</span>
+<span style="width: 52px"></span>
+</div>
+
+<div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 48px; padding: 56px 32px">
+
+<!-- Stepper -->
+<div style="flex: 0 1 220px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; align-items: center; gap: 12px; padding: 0 12px"><span style="width: 44px; height: 44px; border-radius: 12px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; color: var(--warn)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h13.5c0 2.6-1.8 4.3-4.5 4.8V13H9v-2.2C5.8 10.3 3.6 8.6 3 6zM16.5 6H21l-4.6 3.2M9 13l-2 5h10l-2-5M5 18h14"></path></svg></span><span style="display: flex; flex-direction: column"><span style="font-size: 20px; font-weight: 700; letter-spacing: -.01em">Forge</span><span style="font-size: 12px; color: var(--muted)">The anvil — execution</span></span></div>
+<ol aria-label="Setup steps" style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px">
+<li><button type="button" onClick="{{go1}}" aria-current="{{cur.s1}}" style="width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px; text-align: left; {{stepStyle.s1}}"><span style="width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; {{dotStyle.s1}}">1</span><span style="display: flex; flex-direction: column"><span style="font-weight: 600">Connect a model</span><span style="font-size: 12px; color: var(--muted)">Sign in or add a key</span></span></button></li>
+<li><button type="button" onClick="{{go2}}" aria-current="{{cur.s2}}" style="width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px; text-align: left; {{stepStyle.s2}}"><span style="width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; {{dotStyle.s2}}">2</span><span style="display: flex; flex-direction: column"><span style="font-weight: 600">Create a workspace</span><span style="font-size: 12px; color: var(--muted)">One or more folders</span></span></button></li>
+<li><button type="button" onClick="{{go3}}" aria-current="{{cur.s3}}" style="width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 10px; text-align: left; {{stepStyle.s3}}"><span style="width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; {{dotStyle.s3}}">3</span><span style="display: flex; flex-direction: column"><span style="font-weight: 600">Connect your tools</span><span style="font-size: 12px; color: var(--muted)">Helm, Judgement, terminal, browser</span></span></button></li>
+</ol>
+</div>
+
+<!-- Step panel -->
+<div style="flex: 0 1 680px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+
+<sc-if value="{{cur.s1}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<div><h1 style="margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -.01em">Connect a model</h1><p style="margin: 0; color: var(--muted); font-size: 14px">Sign in with a subscription or paste an API key. Keys stay in the macOS Keychain. Add more providers later in Settings › Models.</p></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="border: 1.5px solid var(--p); border-radius: 12px; padding: 16px; background: var(--b2); display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px"><span aria-hidden="true" style="width: 32px; height: 32px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; font-weight: 700">A</span><div style="flex: 1"><div style="font-weight: 600">Anthropic</div><div style="font-size: 12px; color: var(--muted)">Claude Opus, Sonnet, Haiku</div></div><span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--ok)"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: var(--ok)"></span>Connected</span></div>
+<div style="font-size: 12px; color: var(--muted)">Signed in with your Claude account · subscription usage</div>
+<div style="display: flex; gap: 8px"><button type="button" style="height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border); background: var(--b1); font-size: 12px">Use API key instead</button></div>
+</div>
+<div class="hb-card" style="border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px"><span aria-hidden="true" style="width: 32px; height: 32px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; font-weight: 700">O</span><div style="flex: 1"><div style="font-weight: 600">OpenAI</div><div style="font-size: 12px; color: var(--muted)">GPT and Codex models</div></div></div>
+<div style="display: flex; gap: 8px"><button type="button" style="height: 30px; padding: 0 12px; border-radius: 7px; border: 0; background: var(--bc); color: var(--b1); font-weight: 600; font-size: 12px">Sign in with ChatGPT</button><button type="button" style="height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border); background: transparent; font-size: 12px">API key</button></div>
+</div>
+<div class="hb-card" style="border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px"><span aria-hidden="true" style="width: 32px; height: 32px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; font-weight: 700">R</span><div style="flex: 1"><div style="font-weight: 600">OpenRouter</div><div style="font-size: 12px; color: var(--muted)">Hundreds of hosted models</div></div></div>
+<div style="display: flex; gap: 8px"><button type="button" style="height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border); background: transparent; font-size: 12px">Add API key</button></div>
+</div>
+<div class="hb-card" style="border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px"><span aria-hidden="true" style="width: 32px; height: 32px; border-radius: 8px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="4" width="16" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></span><div style="flex: 1"><div style="font-weight: 600">Local</div><div style="font-size: 12px; color: var(--muted)">Ollama, LM Studio, any OpenAI-compatible server</div></div></div>
+<label style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--b1); font-family: var(--mono); font-size: 12px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Local server URL</span><input value="http://localhost:11434" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: var(--mono); font-size: 12px"></label>
+</div>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; max-width: 320px"><span style="font-weight: 600">Default model</span><select style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--b2)"><option>Claude Opus 5.5</option><option>Claude Sonnet</option><option>Local · qwen-coder</option></select></label>
+</div>
+</sc-if>
+
+<sc-if value="{{cur.s2}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<div><h1 style="margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -.01em">Create a workspace</h1><p style="margin: 0; color: var(--muted); font-size: 14px">A workspace groups the folders an agent can see and edit. Add a repo and its infra, or a whole family of projects.</p></div>
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 600">Name</span><input value="reno-fitness-lab" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--b2); font-size: 14px"></label>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: baseline"><span style="font-weight: 600; flex: 1">Folders</span><span style="font-size: 12px; color: var(--muted)">The first folder is where terminals start</span></div>
+<div style="border: 1px solid var(--border); border-radius: 10px; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" style="color: var(--ac)"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><div style="flex: 1; min-width: 0"><div style="font-weight: 500">reno-fitness-lab</div><div style="font-family: var(--mono); font-size: 11.5px; color: var(--muted)">~/Projects/reno-fitness-lab · git main</div></div><span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--b3); color: var(--muted)">Primary</span><button type="button" aria-label="Remove reno-fitness-lab" style="width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" style="color: var(--ac)"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><div style="flex: 1; min-width: 0"><div style="font-weight: 500">rfl-infra</div><div style="font-family: var(--mono); font-size: 11.5px; color: var(--muted)">~/Projects/rfl-infra · git main</div></div><label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted)"><input type="checkbox" style="accent-color: var(--p)">Read-only</label><button type="button" aria-label="Remove rfl-infra" style="width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+<button type="button" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 0; background: var(--b2); color: var(--pt); font-weight: 500"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add folder…</button>
+</div>
+<p style="margin: 0; font-size: 12px; color: var(--muted)">Or drop folders here. Agents can only read and write inside these folders.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 600">Model for this workspace</span><select style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--b2)"><option>Default (Claude Opus 5.5)</option><option>Claude Sonnet</option><option>Local · qwen-coder</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 600">Dev server command</span><input value="pnpm dev" style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--b2); font-family: var(--mono); font-size: 12px"></label>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{cur.s3}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<div><h1 style="margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -.01em">Connect your tools</h1><p style="margin: 0; color: var(--muted); font-size: 14px">Forge found these on this Mac. Each one can be turned off per workspace.</p></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--b2)"><span style="color: var(--pt)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"></circle><circle cx="12" cy="12" r="2"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg></span><span style="display: flex; flex-direction: column; line-height: 1.3"><span style="font-weight: 600">Helm</span><span style="font-size: 11.5px; color: var(--muted)">The wheel — direction</span></span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--b2)"><span style="color: var(--ac)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M7 20h10M4 8h16M4 8l-2.5 6h5zM20 8l-2.5 6h5z"></path></svg></span><span style="display: flex; flex-direction: column; line-height: 1.3"><span style="font-weight: 600">Judgement</span><span style="font-size: 11.5px; color: var(--muted)">The scales — discernment</span></span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--b2); border: 1px solid var(--border)"><span style="color: var(--warn)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h13.5c0 2.6-1.8 4.3-4.5 4.8V13H9v-2.2C5.8 10.3 3.6 8.6 3 6zM16.5 6H21l-4.6 3.2M9 13l-2 5h10l-2-5M5 18h14"></path></svg></span><span style="display: flex; flex-direction: column; line-height: 1.3"><span style="font-weight: 600">Forge</span><span style="font-size: 11.5px; color: var(--muted)">The anvil — execution</span></span></div>
+</div>
+
+<div style="border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 12px"><span aria-hidden="true" style="width: 36px; height: 36px; border-radius: 9px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; color: var(--pt)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="7"></circle><circle cx="12" cy="12" r="2"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg></span><div style="flex: 1"><div style="font-weight: 600; font-size: 14px">Helm</div><div style="font-size: 12px; color: var(--muted)">Found /Applications/Helm.app · MCP server ready</div></div><input type="checkbox" class="hb-sw" role="switch" aria-label="Connect Helm" checked></div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding-left: 48px">
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Notes the agent can read and @mention</span><select style="height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--b2); font-size: 12px"><option>Project › Reno Fitness Lab</option><option>All notes</option></select></label>
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Save a chat summary to Helm when a chat ends</span><input type="checkbox" class="hb-sw" role="switch"></label>
+</div>
+</div>
+
+<div style="border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 12px"><span aria-hidden="true" style="width: 36px; height: 36px; border-radius: 9px; background: var(--b3); display: inline-flex; align-items: center; justify-content: center; color: var(--ac)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M7 20h10M4 8h16M4 8l-2.5 6h5zM20 8l-2.5 6h5z"></path></svg></span><div style="flex: 1"><div style="font-weight: 600; font-size: 14px">Judgement</div><div style="font-size: 12px; color: var(--muted)">Found judgement CLI · 42 items for this workspace</div></div><input type="checkbox" class="hb-sw" role="switch" aria-label="Connect Judgement" checked></div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding-left: 48px">
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Recall guidance before the agent edits code</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+<label style="display: flex; align-items: center; gap: 10px"><span style="flex: 1">Propose learnings from my corrections</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 10px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3M13 15h4"></path></svg><span style="flex: 1; font-weight: 600">Terminal</span><span style="font-size: 12px; color: var(--muted)">zsh</span></div>
+<label style="display: flex; align-items: center; gap: 10px; font-size: 12.5px"><span style="flex: 1">Ask before the agent runs a command</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+</div>
+<div style="border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 10px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg><span style="flex: 1; font-weight: 600">Browser</span><span style="font-size: 12px; color: var(--muted)">Built in</span></div>
+<label style="display: flex; align-items: center; gap: 10px; font-size: 12.5px"><span style="flex: 1">Let the agent drive localhost pages</span><input type="checkbox" class="hb-sw" role="switch" checked></label>
+</div>
+</div>
+</div>
+</sc-if>
+
+<div style="display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border)">
+<span style="font-size: 12px; color: var(--muted); flex: 1">Step {{stepNum}} of 3</span>
+<sc-if value="{{notFirst}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{back}}" style="height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--border); background: transparent; font-weight: 500">Back</button></sc-if>
+<sc-if value="{{notLast}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{next}}" style="height: 36px; padding: 0 18px; border-radius: 8px; border: 0; background: var(--p); color: var(--pc); font-weight: 600">Continue</button></sc-if>
+<sc-if value="{{cur.s3}}" hint-placeholder-val="{{ false }}"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 36px; padding: 0 18px; border-radius: 8px; background: var(--p); color: var(--pc); font-weight: 600">Open workspace</a></sc-if>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Dark","Light","Dracula","Nord"],"default":"Dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  themes() { return {
+    Dark: { b1: 'oklch(25.33% .016 252.42)', b2: 'oklch(23.26% .014 253.1)', b3: 'oklch(21.15% .012 254.09)', bc: 'oklch(97.807% .029 256.847)', p: 'oklch(58% .233 277.117)', pc: 'oklch(96% .018 272.314)', pt: 'oklch(74% .15 277)', ac: 'oklch(77% .152 181.912)', ok: 'oklch(76% .177 163.223)', warn: 'oklch(82% .189 84.429)', err: 'oklch(71% .194 13.428)' },
+    Light: { b1: 'oklch(100% 0 0)', b2: 'oklch(98% 0 0)', b3: 'oklch(95% 0 0)', bc: 'oklch(21% .006 285.885)', p: 'oklch(45% .24 277.023)', pc: 'oklch(93% .034 272.788)', pt: 'oklch(45% .24 277.023)', ac: 'oklch(50% .1 185)', ok: 'oklch(50% .13 163)', warn: 'oklch(55% .13 65)', err: 'oklch(53% .2 20)' },
+    Dracula: { b1: 'oklch(28.822% .022 277.508)', b2: 'oklch(26.805% .02 277.508)', b3: 'oklch(24.787% .019 277.508)', bc: 'oklch(97.747% .007 106.545)', p: 'oklch(75.461% .183 346.812)', pc: 'oklch(15% .036 346)', pt: 'oklch(75.461% .183 346.812)', ac: 'oklch(83.392% .124 66.558)', ok: 'oklch(80% .18 150)', warn: 'oklch(85% .16 90)', err: 'oklch(72% .19 20)' },
+    Nord: { b1: 'oklch(95.127% .007 260.731)', b2: 'oklch(93.299% .01 261.788)', b3: 'oklch(89.925% .016 262.749)', bc: 'oklch(32.437% .022 264.182)', p: 'oklch(59.435% .077 254.027)', pc: 'oklch(11.887% .015 254)', pt: 'oklch(45% .08 254)', ac: 'oklch(48% .06 217)', ok: 'oklch(48% .1 150)', warn: 'oklch(52% .11 70)', err: 'oklch(50% .14 20)' }
+  }; }
+  renderVals() {
+    var step = this.state.step || 1;
+    var self = this;
+    var cur = { s1: step === 1, s2: step === 2, s3: step === 3 };
+    var stepStyle = {}, dotStyle = {};
+    [1, 2, 3].forEach(function (n) {
+      var k = 's' + n;
+      stepStyle[k] = n === step ? 'background: var(--b2)' : 'background: transparent; opacity: .8';
+      dotStyle[k] = n < step ? 'background: var(--ok); color: var(--b1)' : n === step ? 'background: var(--p); color: var(--pc)' : 'background: var(--b3); color: var(--muted)';
+    });
+    return {
+      t: this.themes()[this.props.theme] || this.themes().Dark,
+      cur: cur, stepStyle: stepStyle, dotStyle: dotStyle,
+      stepNum: String(step), notFirst: step > 1, notLast: step < 3,
+      go1: function () { self.setState({ step: 1 }); },
+      go2: function () { self.setState({ step: 2 }); },
+      go3: function () { self.setState({ step: 3 }); },
+      next: function () { self.setState({ step: Math.min(3, step + 1) }); },
+      back: function () { self.setState({ step: Math.max(1, step - 1) }); }
+    };
+  }
+}
+</script>
+</body>
+</html>
