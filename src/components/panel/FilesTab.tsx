@@ -40,7 +40,19 @@ interface TreeContext {
   onMenu: (e: React.MouseEvent, entry: Entry) => void;
 }
 
-function Node({ entry, depth, ctx }: { entry: Entry; depth: number; ctx: TreeContext }) {
+function Node({
+  entry,
+  depth,
+  ctx,
+  inIgnored = false,
+}: {
+  entry: Entry;
+  depth: number;
+  ctx: TreeContext;
+  /** Inside a git-ignored folder. */
+  inIgnored?: boolean;
+}) {
+  const ignored = inIgnored || entry.ignored;
   const [open, setOpen] = useState(false);
   const [children, setChildren] = useState<Entry[] | null>(null);
   const status = ctx.status.get(entry.relPath);
@@ -81,8 +93,9 @@ function Node({ entry, depth, ctx }: { entry: Entry; depth: number; ctx: TreeCon
         aria-selected={isSelected}
         onClick={toggle}
         onContextMenu={(e) => ctx.onMenu(e, entry)}
+        title={ignored ? "Ignored by git" : undefined}
         style={{ paddingLeft: 8 + depth * 14 }}
-        className={`flex w-full items-center gap-1.5 py-0.5 pr-2 text-left text-[12px] hover:bg-base-200 ${isSelected ? "bg-primary/15" : ""}`}
+        className={`flex w-full items-center gap-1.5 py-0.5 pr-2 text-left text-[12px] hover:bg-base-200 ${isSelected ? "bg-primary/15" : ""} ${ignored ? "opacity-50" : ""}`}
       >
         <Icon
           icon={entry.isDir ? (open ? "uil:angle-down" : "uil:angle-right") : "uil:file-alt"}
@@ -99,7 +112,7 @@ function Node({ entry, depth, ctx }: { entry: Entry; depth: number; ctx: TreeCon
         // biome-ignore lint/a11y/useSemanticElements: a tree's nested items are a role=group, not a form fieldset
         <div role="group">
           {children.map((c) => (
-            <Node key={c.relPath} entry={c} depth={depth + 1} ctx={ctx} />
+            <Node key={c.relPath} entry={c} depth={depth + 1} ctx={ctx} inIgnored={ignored} />
           ))}
         </div>
       )}

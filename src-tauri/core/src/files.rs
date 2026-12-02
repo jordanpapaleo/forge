@@ -1,5 +1,6 @@
-//! The Files tab (W11): one directory level at a time (lazy), honoring
-//! `.gitignore`, plus a capped read-only preview.
+//! The Files tab (W11): one directory level at a time (lazy), every file
+//! including hidden and `.gitignore`d ones (marked `ignored`), plus a capped
+//! read-only preview. Git's own `.git` folder stays out.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,8 @@ pub struct Entry {
     /// Relative to the folder root, `/`-separated.
     pub rel_path: String,
     pub is_dir: bool,
+    /// Matched by a `.gitignore` (the UI dims it).
+    pub ignored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -45,13 +48,20 @@ fn inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
 pub fn list_dir(root: &Path, rel: &str) -> Result<Vec<Entry>, String> {
     let dir = inside(root, rel)?;
     let real_root = root.canonicalize().map_err(|e| e.to_string())?;
-    let mut entries: Vec<Entry> = ignore::WalkBuilder::new(&dir)
-        .max_depth(Some(1))
-        .hidden(false)
-        .filter_entry(|e| e.file_name() != ".git")
-        .build()
-        .filter_map(Result::ok)
-        .filter(|e| e.depth() == 1)
+    let level = |filtered: bool| {
+        ignore::WalkBuilder::new(&dir)
+            .max_depth(Some(1))
+            .standard_filters(filtered)
+            .hidden(false)
+            .filter_entry(|e| e.file_name() != ".git")
+            .build()
+            .filter_map(Result::ok)
+            .filter(|e| e.depth() == 1)
+    };
+    // What git would show; everything else at this level is ignored.
+    let kept: std::collections::HashSet<PathBuf> =
+        level(true).map(|e| e.path().to_path_buf()).collect();
+    let mut entries: Vec<Entry> = level(false)
         .map(|e| {
             let rel_path = e
                 .path()
@@ -63,6 +73,7 @@ pub fn list_dir(root: &Path, rel: &str) -> Result<Vec<Entry>, String> {
                 name: e.file_name().to_string_lossy().into_owned(),
                 rel_path,
                 is_dir: e.file_type().is_some_and(|t| t.is_dir()),
+                ignored: !kept.contains(e.path()),
             }
         })
         .collect();

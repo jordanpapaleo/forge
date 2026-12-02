@@ -4,4 +4,8 @@ export type Entry = { name: string,
 /**
  * Relative to the folder root, `/`-separated.
  */
-relPath: string, isDir: boolean, };
+relPath: string, isDir: boolean, 
+/**
+ * Matched by a `.gitignore` (the UI dims it).
+ */
+ignored: boolean, };

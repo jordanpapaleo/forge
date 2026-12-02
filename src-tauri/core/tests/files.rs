@@ -22,20 +22,25 @@ fn git_init(root: &Path) {
 }
 
 #[test]
-fn gitignored_dirs_hidden() {
+fn hidden_and_gitignored_entries_are_listed_and_ignored_ones_marked() {
     let dir = tempfile::tempdir().unwrap();
     git_init(dir.path());
-    write(dir.path(), ".gitignore", b"node_modules/\n");
+    write(dir.path(), ".gitignore", b"node_modules/\n.env\n");
     write(dir.path(), "node_modules/x/index.js", b"x");
+    write(dir.path(), ".env", b"x");
+    write(dir.path(), ".github/ci.yml", b"x");
     write(dir.path(), "src/app.ts", b"x");
-    let names: Vec<String> = files::list_dir(dir.path(), "")
-        .unwrap()
-        .into_iter()
-        .map(|e| e.name)
-        .collect();
-    assert!(names.contains(&"src".to_string()), "{names:?}");
-    assert!(!names.contains(&"node_modules".to_string()), "{names:?}");
-    assert!(!names.contains(&".git".to_string()), "{names:?}");
+    let entries = files::list_dir(dir.path(), "").unwrap();
+    let get = |n: &str| entries.iter().find(|e| e.name == n);
+    assert!(!get("src").unwrap().ignored, "{entries:?}");
+    assert!(!get(".github").unwrap().ignored, "{entries:?}");
+    assert!(get("node_modules").unwrap().ignored, "{entries:?}");
+    assert!(get(".env").unwrap().ignored, "{entries:?}");
+    // Git's own internals stay out of the tree.
+    assert!(get(".git").is_none(), "{entries:?}");
+    // An ignored folder can still be opened (the UI dims what's inside).
+    let inner = files::list_dir(dir.path(), "node_modules").unwrap();
+    assert_eq!(inner.len(), 1);
 }
 
 #[test]

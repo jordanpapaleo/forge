@@ -65,13 +65,14 @@ beforeEach(() => {
     },
   });
   handle("files_list", ({ folderId, dir }) => {
-    if (folderId === "f2") return [{ name: "main.tf", relPath: "main.tf", isDir: false }];
+    if (folderId === "f2")
+      return [{ name: "main.tf", relPath: "main.tf", isDir: false, ignored: false }];
     if (!dir)
       return [
-        { name: "src", relPath: "src", isDir: true },
-        { name: "README.md", relPath: "README.md", isDir: false },
+        { name: "src", relPath: "src", isDir: true, ignored: false },
+        { name: "README.md", relPath: "README.md", isDir: false, ignored: false },
       ];
-    return [{ name: "app.ts", relPath: "src/app.ts", isDir: false }];
+    return [{ name: "app.ts", relPath: "src/app.ts", isDir: false, ignored: false }];
   });
   handle("file_preview", ({ path }) =>
     path === "README.md"
@@ -151,4 +152,26 @@ it("re-lists folders when the workspace is refreshed (new files appear)", async 
   );
   emitRefresh("w1");
   expect(await screen.findByRole("treeitem", { name: /NEW\.md/ })).toBeInTheDocument();
+});
+
+it("git-ignored entries and everything inside them are dimmed", async () => {
+  handle("files_list", ({ dir }) =>
+    !dir
+      ? [
+          { name: "node_modules", relPath: "node_modules", isDir: true, ignored: true },
+          { name: ".github", relPath: ".github", isDir: true, ignored: false },
+        ]
+      : [{ name: "react", relPath: "node_modules/react", isDir: true, ignored: false }],
+  );
+  render(
+    <FilesTab workspace={workspace({ folders: [workspace().folders[0]] })} changes={changes} />,
+  );
+  const nm = await screen.findByRole("treeitem", { name: /node_modules/ });
+  expect(nm).toHaveAttribute("title", "Ignored by git");
+  expect(screen.getByRole("treeitem", { name: /\.github/ })).not.toHaveAttribute("title");
+  await userEvent.click(nm);
+  expect(await screen.findByRole("treeitem", { name: /react/ })).toHaveAttribute(
+    "title",
+    "Ignored by git",
+  );
 });
