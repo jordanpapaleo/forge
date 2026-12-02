@@ -1,3 +1,7 @@
+## v0.3.1 — 2026-12-02
+
+- feat: link a workspace to its project notes (a Helm project or any folder)
+
 ## v0.3.0 — 2026-12-02
 
 - fix: the GitHub pill opens the workspace's repository and explains its dot
