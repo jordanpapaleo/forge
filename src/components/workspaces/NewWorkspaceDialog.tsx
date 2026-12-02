@@ -3,6 +3,7 @@
 import { Icon } from "@iconify/react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
+import { api } from "../../lib/api";
 import { useModelOptions } from "../../lib/model-options";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
@@ -28,6 +29,11 @@ export function NewWorkspaceDialog() {
   const [devCommand, setDevCommand] = useState(editing?.devCommand ?? "");
   const [requireSigned, setRequireSigned] = useState(editing?.requireSigned ?? false);
   const [modelOverride, setModelOverride] = useState(editing?.modelOverride ?? "");
+  const [notesPath, setNotesPath] = useState<string | null>(editing?.notes?.path ?? null);
+  const [notesHelm, setNotesHelm] = useState(editing?.notes?.helm ?? false);
+  const [helmName, setHelmName] = useState<string | null>(
+    editing?.notes?.helm ? editing.notes.name : null,
+  );
   const modelOptions = useModelOptions().filter((o) => !o.onSelect);
   const [busy, setBusy] = useState(false);
 
@@ -47,6 +53,19 @@ export function NewWorkspaceDialog() {
     }
   }
 
+  async function chooseNotes() {
+    try {
+      const picked = await open({ directory: true, multiple: false, title: "Project notes" });
+      if (!picked || Array.isArray(picked)) return;
+      const found = await api.notesInspect(picked);
+      setNotesPath(picked);
+      setHelmName(found.helmName);
+      setNotesHelm(found.helmName !== null);
+    } catch (e) {
+      reportError("Couldn't choose the notes folder", e);
+    }
+  }
+
   async function create() {
     setBusy(true);
     try {
@@ -56,6 +75,7 @@ export function NewWorkspaceDialog() {
         modelOverride: modelOverride || null,
         devCommand: devCommand.trim() || null,
         requireSigned,
+        notes: notesPath ? { path: notesPath, helm: notesHelm } : null,
       };
       if (editing) await updateWorkspace(editing.id, input);
       else await createWorkspace(input);
@@ -143,6 +163,54 @@ export function NewWorkspaceDialog() {
           </button>
           <p className="text-[12px] text-muted">
             Agents can only read and write inside these folders.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2 text-sm">
+          <span className="font-medium">Project notes</span>
+          {notesPath ? (
+            <div className="flex flex-col gap-1 rounded-lg border border-subtle px-3 py-2">
+              <div className="flex items-center gap-2">
+                <Icon icon="uil:book-open" className="h-4 w-4 text-muted" aria-hidden="true" />
+                <span className="font-medium">
+                  {notesHelm ? `Helm · ${helmName ?? basename(notesPath)}` : basename(notesPath)}
+                </span>
+                <span className="flex-1" />
+                <button type="button" className="btn btn-xs btn-ghost" onClick={chooseNotes}>
+                  Change…
+                </button>
+                <button
+                  type="button"
+                  className="workspace-toolbar-button h-6 w-6"
+                  aria-label="Remove notes folder"
+                  onClick={() => {
+                    setNotesPath(null);
+                    setNotesHelm(false);
+                    setHelmName(null);
+                  }}
+                >
+                  <Icon icon="uil:times" className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <span className="truncate text-[11px] text-muted">{notesPath}</span>
+              <label className="flex items-center gap-2 text-[12px]">
+                <input
+                  type="checkbox"
+                  className="checkbox checkbox-xs"
+                  checked={notesHelm}
+                  onChange={(e) => setNotesHelm(e.target.checked)}
+                />
+                This is a Helm project
+              </label>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-sm self-start" onClick={chooseNotes}>
+              <Icon icon="uil:book-open" className="h-4 w-4" aria-hidden="true" />
+              Choose notes folder…
+            </button>
+          )}
+          <p className="text-[12px] text-muted">
+            Optional. A folder of notes for this project: a Helm project or any folder. Chats can
+            read it and update it as you work.
           </p>
         </div>
         <div className="flex flex-col gap-1 text-sm">

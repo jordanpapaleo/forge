@@ -19,6 +19,7 @@ import type { FolderChangesView } from "../bindings/FolderChangesView";
 import type { GhStatus } from "../bindings/GhStatus";
 import type { NewFolder } from "../bindings/NewFolder";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
+import type { NotesInspect } from "../bindings/NotesInspect";
 import type { Preview } from "../bindings/Preview";
 import type { PrSummary } from "../bindings/PrSummary";
 import type { PullRequest } from "../bindings/PullRequest";
@@ -79,6 +80,8 @@ export const api = {
   codexSignInCancel: () => invoke<null>("codex_sign_in_cancel"),
   codexSignInUrl: () => invoke<string | null>("codex_sign_in_url"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
+  /** A folder picked as project notes: does it exist, and is it a Helm project? */
+  notesInspect: (path: string) => invoke<NotesInspect>("notes_inspect", { path }),
   connectionsList: () => invoke<ConnectionView[]>("connections_list"),
   /** Lists an endpoint's models; never rejects for an unreachable endpoint. */
   connectionTest: (draft: ConnectionDraft) => invoke<ConnectionCheck>("connection_test", { draft }),

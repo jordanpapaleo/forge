@@ -67,6 +67,7 @@ mod tests {
             model_override: None,
             dev_command: None,
             require_signed: false,
+            notes: None,
             folders: vec![
                 Folder {
                     id: "1".into(),

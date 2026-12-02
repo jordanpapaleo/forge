@@ -27,6 +27,7 @@ it("createWorkspace adds it, expands it, and opens a new chat in it", async () =
     modelOverride: null,
     devCommand: null,
     requireSigned: false,
+    notes: null,
   });
   expect(useWorkspacesStore.getState().expanded.w9).toBe(true);
   expect(useUIStore.getState().current()).toEqual({
@@ -133,6 +134,7 @@ it("updateWorkspace replaces the workspace with the saved one", async () => {
     modelOverride: null,
     devCommand: null,
     requireSigned: false,
+    notes: null,
   };
   await useWorkspacesStore.getState().updateWorkspace("w1", input);
   expect(backend.calls.at(-1)).toEqual({ cmd: "workspace_update", args: { id: "w1", input } });

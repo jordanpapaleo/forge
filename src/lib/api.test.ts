@@ -7,6 +7,7 @@ const input = {
   modelOverride: null,
   devCommand: null,
   requireSigned: false,
+  notes: null,
 };
 
 it("workspaceCreate sends the input to workspace_create", async () => {

@@ -449,6 +449,17 @@ impl Supervisor {
             ));
         }
         let path_env = inner.path_env.clone().unwrap_or_else(env::login_path);
+        // The workspace's project notes: writable, and explained to the agent.
+        // A notes folder that is already a workspace folder only needs the
+        // instruction (`None` path: no second --add-dir / writable root).
+        let notes = workspace
+            .notes
+            .as_ref()
+            .filter(|n| n.path.is_dir())
+            .map(|n| {
+                let extra = !workspace.folders.iter().any(|f| f.path == n.path);
+                (extra.then(|| n.path.clone()), crate::notes::instruction(n))
+            });
         // The workspace's default model is resolved by the UI into `opts`.
         let model = opts.model.clone();
         let connection = match &opts.connection {
@@ -501,13 +512,21 @@ impl Supervisor {
                     .agents_config
                     .as_ref()
                     .and_then(|(agents_root, _, _)| codex_agents_md(agents_root));
-                let start = crate::runtime::codex::launch::codex_start(
+                let mut start = crate::runtime::codex::launch::codex_start(
                     &folders,
                     chat.runtime_session_id.clone(),
                     model.clone(),
                     opts.mode,
                     agents_md,
                 );
+                if let Some((path, text)) = &notes {
+                    start.writable_roots.extend(path.clone());
+                    start.developer_instructions =
+                        Some(match start.developer_instructions.take() {
+                            Some(d) => format!("{d}\n\n{text}"),
+                            None => text.clone(),
+                        });
+                }
                 (cmd, Box::new(CodexDriver::new(start)), "Codex")
             } else {
                 let claude = match &inner.claude_path {
@@ -538,7 +557,11 @@ impl Supervisor {
                     mode: opts.mode,
                     plugin_dirs: Vec::new(),
                     system_prompt_file: None,
+                    append_system_prompt: notes.as_ref().map(|(_, text)| text.clone()),
                 };
+                if let Some((Some(path), _)) = &notes {
+                    spec.extra_dirs.push(path.clone());
+                }
                 if let Some((agents_root, claude_root, out)) = &inner.agents_config {
                     // Rebuilt for every new process, so new skills are picked up.
                     let cfg = crate::agents_config::scan(agents_root, claude_root);

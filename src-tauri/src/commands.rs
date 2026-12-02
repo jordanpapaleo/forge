@@ -237,6 +237,13 @@ pub fn codex_status() -> forge_core::runtime::codex::status::CodexStatus {
     forge_core::runtime::codex::status::check(&forge_core::env::login_path())
 }
 
+/// A folder picked as a workspace's project notes: does it exist, and is it
+/// a Helm project?
+#[tauri::command(async)]
+pub fn notes_inspect(path: String) -> forge_core::notes::NotesInspect {
+    forge_core::notes::inspect(std::path::Path::new(&path))
+}
+
 /// Saved model connections (never their keys).
 #[tauri::command(async)]
 pub fn connections_list(state: State<'_, AppState>) -> Vec<ConnectionView> {

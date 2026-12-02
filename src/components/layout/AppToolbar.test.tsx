@@ -6,7 +6,10 @@ import { useWorkspacesStore } from "../../store/workspaces";
 import { chat, workspace } from "../../test/fixtures";
 import { AppToolbar } from "./AppToolbar";
 
-const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+const opener = vi.hoisted(() => ({
+  openUrl: vi.fn(async () => {}),
+  revealItemInDir: vi.fn(async () => {}),
+}));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 beforeEach(() => {
@@ -99,4 +102,37 @@ it("signed out, the GitHub pill explains the grey dot and opens Settings › Git
   await userEvent.click(pill);
   expect(opener.openUrl).not.toHaveBeenCalled();
   expect(useUIStore.getState().settingsTab).toBe("git");
+});
+
+describe("project notes pill", () => {
+  const withNotes = (helm: boolean) =>
+    useWorkspacesStore.setState({
+      workspaces: [
+        workspace({
+          notes: { path: "/notes/forge", exists: true, helm, name: helm ? "Forge" : "forge" },
+        }),
+      ],
+      chatsByWorkspace: { w1: [chat()] },
+    });
+
+  it("a linked Helm project shows Helm · name and reveals the folder", async () => {
+    withNotes(true);
+    useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+    render(<AppToolbar />);
+    const pill = screen.getByRole("button", { name: "Helm · Forge" });
+    expect(pill).toHaveAttribute("title", "Project notes: /notes/forge — show in Finder");
+    await userEvent.click(pill);
+    expect(opener.revealItemInDir).toHaveBeenCalledWith("/notes/forge");
+  });
+
+  it("plain notes show Notes · name; no link shows no pill", () => {
+    withNotes(false);
+    useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+    const { unmount } = render(<AppToolbar />);
+    expect(screen.getByRole("button", { name: "Notes · forge" })).toBeInTheDocument();
+    unmount();
+    useWorkspacesStore.setState({ workspaces: [workspace()] });
+    render(<AppToolbar />);
+    expect(screen.queryByRole("button", { name: /Notes ·|Helm ·/ })).not.toBeInTheDocument();
+  });
 });

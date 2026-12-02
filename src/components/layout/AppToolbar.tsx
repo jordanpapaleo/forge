@@ -1,7 +1,7 @@
 // Title-bar strip: panel toggles, Back/Forward, and the workspace / chat breadcrumb.
 // Layout and controls match Helm's and Judgement's AppToolbar.
 import { Icon } from "@iconify/react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../../lib/api";
 import { useScopedQuery } from "../../lib/scoped-query";
 import { useLayoutStore } from "../../store/layout";
@@ -89,6 +89,38 @@ function GitHubPill() {
   );
 }
 
+/** The workspace's project notes (a Helm project or any folder): reveals it. */
+function NotesPill() {
+  const entry = useUIStore((s) => s.history[s.index]);
+  const workspaceId = entry.view === "home" ? null : entry.workspaceId;
+  const notes = useWorkspacesStore(
+    (s) => s.workspaces.find((w) => w.id === workspaceId)?.notes ?? null,
+  );
+  if (!notes) return null;
+  const label = `${notes.helm ? "Helm" : "Notes"} · ${notes.name}`;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={
+        notes.exists
+          ? `Project notes: ${notes.path} — show in Finder`
+          : `Project notes folder missing: ${notes.path}`
+      }
+      onClick={() =>
+        revealItemInDir(notes.path).catch((e) => reportError("Couldn't show the notes folder", e))
+      }
+      className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] hover:bg-base-200"
+    >
+      <span
+        aria-hidden="true"
+        className={`h-2 w-2 rounded-full ${notes.exists ? "bg-success" : "bg-warning"}`}
+      />
+      {label}
+    </button>
+  );
+}
+
 function OpenInVsCode() {
   const entry = useUIStore((s) => s.history[s.index]);
   if (entry.view === "home") return null;
@@ -164,6 +196,7 @@ export function AppToolbar({ trailing }: { trailing?: React.ReactNode }) {
       >
         <Breadcrumb />
       </div>
+      <NotesPill />
       <GitHubPill />
       <OpenInVsCode />
       {trailing}

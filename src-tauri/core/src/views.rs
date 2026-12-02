@@ -28,6 +28,8 @@ pub struct WorkspaceView {
     pub model_override: Option<String>,
     pub dev_command: Option<String>,
     pub require_signed: bool,
+    /// The project notes folder, if linked.
+    pub notes: Option<crate::notes::NotesView>,
 }
 
 impl From<Workspace> for WorkspaceView {
@@ -46,6 +48,7 @@ impl From<Workspace> for WorkspaceView {
             model_override: w.model_override,
             dev_command: w.dev_command,
             require_signed: w.require_signed,
+            notes: w.notes.as_ref().map(crate::notes::view),
         }
     }
 }

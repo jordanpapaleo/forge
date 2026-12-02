@@ -14,6 +14,7 @@ fn chat_store() -> (tempfile::TempDir, Store, String) {
             model_override: None,
             dev_command: None,
             require_signed: false,
+            notes: None,
         })
         .unwrap();
     let chat = store.create_chat(&w.id, "c").unwrap();

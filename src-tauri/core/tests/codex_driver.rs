@@ -519,6 +519,7 @@ fn real_codex_respects_read_only_folders() {
             model_override: None,
             dev_command: None,
             require_signed: false,
+            notes: None,
         })
         .unwrap();
     let chat = store.create_chat(&w.id, "New chat").unwrap();

@@ -14,13 +14,14 @@ use rusqlite::{Connection, OptionalExtension};
 
 pub use chats::{Chat, ChatStatus};
 pub use events::StoredEvent;
-pub use workspaces::{Folder, NewFolder, NewWorkspace, Workspace};
+pub use workspaces::{Folder, NewFolder, NewWorkspace, ProjectNotes, Workspace};
 
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/001_init.sql"),
     include_str!("../../migrations/002_chat_events.sql"),
     include_str!("../../migrations/003_git_github.sql"),
     include_str!("../../migrations/004_chat_connection.sql"),
+    include_str!("../../migrations/005_project_notes.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

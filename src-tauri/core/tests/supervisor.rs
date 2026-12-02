@@ -99,6 +99,7 @@ impl Env {
                 model_override: None,
                 dev_command: None,
                 require_signed: false,
+                notes: None,
             })
             .unwrap();
         let chat = store.create_chat(&w.id, "New chat").unwrap();
@@ -979,6 +980,7 @@ fn the_workspace_model_override_is_not_passed_as_a_model() {
                 model_override: Some("codex|gpt-x|".into()),
                 dev_command: None,
                 require_signed: false,
+                notes: None,
             },
         )
         .unwrap();
@@ -989,4 +991,110 @@ fn the_workspace_model_override_is_not_passed_as_a_model() {
         "{}",
         env.file("args.log")
     );
+}
+
+fn link_notes(env: &Env, helm: bool) -> PathBuf {
+    let notes = env.dir.path().join("notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    if helm {
+        std::fs::write(
+            notes.join("helm-project.json"),
+            r#"{"id":"P1","name":"Forge"}"#,
+        )
+        .unwrap();
+    }
+    let ws = env.store.get_workspace(&env.chat.workspace_id).unwrap();
+    env.store
+        .update_workspace(
+            &ws.id,
+            NewWorkspace {
+                name: ws.name.clone(),
+                folders: ws
+                    .folders
+                    .iter()
+                    .map(|f| NewFolder {
+                        path: f.path.clone(),
+                        read_only: f.read_only,
+                    })
+                    .collect(),
+                model_override: None,
+                dev_command: None,
+                require_signed: false,
+                notes: Some(forge_core::store::ProjectNotes {
+                    path: notes.clone(),
+                    helm,
+                }),
+            },
+        )
+        .unwrap();
+    notes
+}
+
+#[test]
+fn a_linked_notes_folder_is_writable_and_explained_to_claude() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    let notes = link_notes(&env, true);
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let args = env.file("args.log");
+    assert!(
+        args.contains(&format!("--add-dir {}", notes.display())),
+        "{args}"
+    );
+    assert!(args.contains("--append-system-prompt"), "{args}");
+    assert!(args.contains("Helm project \"Forge\""), "{args}");
+}
+
+#[test]
+fn a_linked_notes_folder_is_writable_and_explained_to_codex() {
+    let env = Env::codex("replay");
+    let notes = link_notes(&env, false);
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let stdin = env.file("stdin.log");
+    let start = stdin
+        .lines()
+        .find(|l| l.contains("thread/start"))
+        .expect("thread/start");
+    let v: serde_json::Value = serde_json::from_str(start).unwrap();
+    let roots = v["params"]["sandboxPolicy"]["writableRoots"].to_string()
+        + &v["params"]["config"].to_string()
+        + &v["params"].to_string();
+    assert!(roots.contains(&notes.display().to_string()), "{start}");
+    let dev = v["params"]["developerInstructions"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(dev.contains("project notes"), "{start}");
+    assert!(dev.contains(&notes.display().to_string()), "{start}");
+}
+
+#[test]
+fn notes_that_are_the_workspace_folder_still_get_the_instruction_without_a_second_add_dir() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    let ws = env.store.get_workspace(&env.chat.workspace_id).unwrap();
+    let primary = ws.folders[0].path.clone();
+    env.store
+        .update_workspace(
+            &ws.id,
+            NewWorkspace {
+                name: ws.name.clone(),
+                folders: vec![NewFolder {
+                    path: primary.clone(),
+                    read_only: false,
+                }],
+                model_override: None,
+                dev_command: None,
+                require_signed: false,
+                notes: Some(forge_core::store::ProjectNotes {
+                    path: primary.clone(),
+                    helm: false,
+                }),
+            },
+        )
+        .unwrap();
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let args = env.file("args.log");
+    assert!(args.contains("--append-system-prompt"), "{args}");
+    assert!(!args.contains("--add-dir"), "{args}");
 }

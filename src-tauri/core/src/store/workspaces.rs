@@ -15,6 +15,17 @@ pub struct NewFolder {
     pub read_only: bool,
 }
 
+/// A workspace's project notes: a folder of notes its chats can read and
+/// update; `helm` when it is a Helm project (see `notes.rs`).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectNotes {
+    #[ts(type = "string")]
+    pub path: PathBuf,
+    pub helm: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -26,6 +37,8 @@ pub struct NewWorkspace {
     /// Block Commit & Push unless commits will be signed.
     #[serde(default)]
     pub require_signed: bool,
+    #[serde(default)]
+    pub notes: Option<ProjectNotes>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
@@ -50,6 +63,7 @@ pub struct Workspace {
     pub model_override: Option<String>,
     pub dev_command: Option<String>,
     pub require_signed: bool,
+    pub notes: Option<ProjectNotes>,
 }
 
 fn clean_name(name: &str) -> Result<String> {
@@ -58,6 +72,17 @@ fn clean_name(name: &str) -> Result<String> {
         return Err(StoreError::Invalid("Give the workspace a name.".into()));
     }
     Ok(name.to_string())
+}
+
+fn notes_columns(notes: &Option<ProjectNotes>) -> Result<(Option<String>, bool)> {
+    match notes {
+        None => Ok((None, false)),
+        Some(n) if !n.path.is_absolute() => Err(StoreError::Invalid(format!(
+            "The notes folder path must be absolute: {}",
+            n.path.display()
+        ))),
+        Some(n) => Ok((Some(n.path.to_string_lossy().into_owned()), n.helm)),
+    }
 }
 
 fn check_path(folder: &NewFolder) -> Result<String> {
@@ -73,6 +98,7 @@ fn check_path(folder: &NewFolder) -> Result<String> {
 impl Store {
     pub fn create_workspace(&self, input: NewWorkspace) -> Result<Workspace> {
         let name = clean_name(&input.name)?;
+        let (notes_path, notes_helm) = notes_columns(&input.notes)?;
         if input.folders.is_empty() {
             return Err(StoreError::Invalid("Add at least one folder.".into()));
         }
@@ -92,9 +118,9 @@ impl Store {
                 |r| r.get(0),
             )?;
             tx.execute(
-                "INSERT INTO workspaces(id, name, model_override, dev_command, created_at, updated_at, sort_order, require_signed)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
-                params![id, name, input.model_override, input.dev_command, at, order, input.require_signed],
+                "INSERT INTO workspaces(id, name, model_override, dev_command, created_at, updated_at, sort_order, require_signed, notes_path, notes_helm)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)",
+                params![id, name, input.model_override, input.dev_command, at, order, input.require_signed, notes_path, notes_helm],
             )?;
             for (position, (folder, path)) in input.folders.iter().zip(paths).enumerate() {
                 tx.execute(
@@ -111,6 +137,7 @@ impl Store {
     /// whose path is unchanged keep their id; order sets the primary.
     pub fn update_workspace(&self, id: &str, input: NewWorkspace) -> Result<Workspace> {
         let name = clean_name(&input.name)?;
+        let (notes_path, notes_helm) = notes_columns(&input.notes)?;
         if input.folders.is_empty() {
             return Err(StoreError::Invalid("Add at least one folder.".into()));
         }
@@ -123,8 +150,8 @@ impl Store {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             let n = tx.execute(
-                "UPDATE workspaces SET name = ?2, model_override = ?3, dev_command = ?4, updated_at = ?5, require_signed = ?6 WHERE id = ?1",
-                params![id, name, input.model_override, input.dev_command, now(), input.require_signed],
+                "UPDATE workspaces SET name = ?2, model_override = ?3, dev_command = ?4, updated_at = ?5, require_signed = ?6, notes_path = ?7, notes_helm = ?8 WHERE id = ?1",
+                params![id, name, input.model_override, input.dev_command, now(), input.require_signed, notes_path, notes_helm],
             )?;
             found(n, "workspace", id)?;
             let existing: Vec<(String, String)> = {
@@ -167,7 +194,7 @@ impl Store {
     pub fn list_workspaces(&self) -> Result<Vec<Workspace>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, name, model_override, dev_command, require_signed FROM workspaces ORDER BY sort_order, created_at",
+            "SELECT id, name, model_override, dev_command, require_signed, notes_path, notes_helm FROM workspaces ORDER BY sort_order, created_at",
         )?;
         let mut workspaces = stmt
             .query_map([], |r| {
@@ -177,6 +204,10 @@ impl Store {
                     model_override: r.get(2)?,
                     dev_command: r.get(3)?,
                     require_signed: r.get(4)?,
+                    notes: r.get::<_, Option<String>>(5)?.map(|p| ProjectNotes {
+                        path: PathBuf::from(p),
+                        helm: r.get(6).unwrap_or(false),
+                    }),
                     folders: Vec::new(),
                 })
             })?

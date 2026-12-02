@@ -37,6 +37,8 @@ pub struct LaunchSpec {
     pub plugin_dirs: Vec<PathBuf>,
     /// Extra instructions (~/.agents/AGENTS.md when CLAUDE.md doesn't import it).
     pub system_prompt_file: Option<PathBuf>,
+    /// Extra standing instructions (the workspace's project notes).
+    pub append_system_prompt: Option<String>,
 }
 
 pub const NOT_INSTALLED: &str =
@@ -88,6 +90,9 @@ pub fn claude_args(spec: &LaunchSpec) -> Vec<String> {
             "--append-system-prompt-file".into(),
             file.to_string_lossy().into_owned(),
         ]);
+    }
+    if let Some(text) = &spec.append_system_prompt {
+        args.extend(["--append-system-prompt".into(), text.clone()]);
     }
     if let Some(settings) = sandbox_settings(&spec.read_only) {
         args.extend(["--settings".into(), settings.to_string()]);
@@ -146,6 +151,7 @@ mod tests {
             mode: AgentMode::Agent,
             plugin_dirs: vec![],
             system_prompt_file: None,
+            append_system_prompt: None,
         }
     }
 

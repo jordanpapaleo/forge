@@ -48,6 +48,7 @@ pub fn run() {
             commands::workspace_open_in_vscode,
             commands::claude_status,
             commands::codex_status,
+            commands::notes_inspect,
             commands::connections_list,
             commands::connection_test,
             commands::connection_save,

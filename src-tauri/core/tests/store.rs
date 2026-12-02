@@ -27,6 +27,7 @@ fn ws(name: &str, paths: Vec<PathBuf>) -> NewWorkspace {
         model_override: None,
         dev_command: None,
         require_signed: false,
+        notes: None,
     }
 }
 
@@ -206,7 +207,7 @@ fn reopen_db_keeps_data_and_user_version_matches_migrations() {
     }
     let store = Store::open(&db).unwrap();
     assert_eq!(store.list_workspaces().unwrap().len(), 1);
-    assert_eq!(store.schema_version().unwrap(), 4);
+    assert_eq!(store.schema_version().unwrap(), 5);
 }
 
 #[test]
@@ -299,6 +300,7 @@ fn update_workspace_renames_and_syncs_folders_in_one_go() {
                 model_override: None,
                 dev_command: None,
                 require_signed: false,
+                notes: None,
             },
         )
         .unwrap();
@@ -373,4 +375,34 @@ fn a_chat_runtime_can_change_only_before_its_session_exists() {
     store.set_chat_session(&chat.id, "t1").unwrap();
     assert!(store.set_chat_runtime(&chat.id, "claude-code").is_err());
     assert_eq!(store.get_chat(&chat.id).unwrap().runtime, "codex");
+}
+
+#[test]
+fn a_workspace_keeps_its_project_notes_and_can_drop_them() {
+    use forge_core::store::ProjectNotes;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("forge.db")).unwrap();
+    let app = folder(&dir, "app");
+    let notes = folder(&dir, "notes");
+    let mut input = ws("RFL", vec![app]);
+    input.notes = Some(ProjectNotes {
+        path: notes.clone(),
+        helm: true,
+    });
+    let w = store.create_workspace(input.clone()).unwrap();
+    assert_eq!(
+        w.notes,
+        Some(ProjectNotes {
+            path: notes.clone(),
+            helm: true
+        })
+    );
+    input.notes = None;
+    let w = store.update_workspace(&w.id, input.clone()).unwrap();
+    assert_eq!(w.notes, None);
+    input.notes = Some(ProjectNotes {
+        path: "relative/notes".into(),
+        helm: false,
+    });
+    assert!(store.update_workspace(&w.id, input).is_err());
 }
