@@ -1,3 +1,7 @@
+## v0.2.0 — 2026-12-02
+
+- feat: AI gateway connection for Claude chats; confirm before updating
+
 ## v0.1.0 — 2026-12-02
 
 - feat: Check for Updates (updater wiring, same as Helm)
