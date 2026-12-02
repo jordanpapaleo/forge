@@ -1,10 +1,11 @@
 // Title-bar strip: panel toggles, Back/Forward, and the workspace / chat breadcrumb.
 // Layout and controls match Helm's and Judgement's AppToolbar.
 import { Icon } from "@iconify/react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "../../lib/api";
 import { useScopedQuery } from "../../lib/scoped-query";
 import { useLayoutStore } from "../../store/layout";
-import { openPanel, useCurrentPanel, usePanelStore } from "../../store/panel";
+import { useCurrentPanel, usePanelStore } from "../../store/panel";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -35,7 +36,11 @@ function Breadcrumb() {
   );
 }
 
-/** GitHub sign-in state for the current workspace's primary folder (W1.1). */
+/**
+ * GitHub for the current workspace's primary folder (W1.1): the dot is the
+ * GitHub CLI's sign-in state; clicking opens the repository on GitHub (or
+ * Settings › Git to sign in).
+ */
 function GitHubPill() {
   const entry = useUIStore((s) => s.history[s.index]);
   const workspaceId = entry.view === "home" ? null : entry.workspaceId;
@@ -49,20 +54,35 @@ function GitHubPill() {
     { minRefreshMs: 60_000 },
   ).data;
   if (!status?.installed || !status.host) return null;
-  const label = status.loggedIn
-    ? `GitHub: signed in to ${status.host}`
-    : `GitHub: not signed in to ${status.host}`;
+  const { host, repo, loggedIn } = status;
+  const label = loggedIn
+    ? repo
+      ? `Open ${repo} on GitHub`
+      : `Open ${host}`
+    : "GitHub: not signed in";
+  const title = loggedIn
+    ? `Open ${repo ?? "GitHub"} on ${host}. Green dot: the GitHub CLI is signed in, so pull requests and checks work.`
+    : `Grey dot: the GitHub CLI isn't signed in to ${host}. Click to sign in (Settings › Git).`;
+  function click() {
+    if (!loggedIn) {
+      useUIStore.getState().openSettings("git");
+      return;
+    }
+    openUrl(repo ? `https://${host}/${repo}` : `https://${host}`).catch((e) =>
+      reportError("Couldn't open GitHub", e),
+    );
+  }
   return (
     <button
       type="button"
       aria-label={label}
-      title={label}
-      onClick={() => openPanel("pr")}
+      title={title}
+      onClick={click}
       className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] hover:bg-base-200"
     >
       <span
         aria-hidden="true"
-        className={`h-2 w-2 rounded-full ${status.loggedIn ? "bg-success" : "bg-base-300"}`}
+        className={`h-2 w-2 rounded-full ${loggedIn ? "bg-success" : "bg-base-300"}`}
       />
       GitHub
     </button>

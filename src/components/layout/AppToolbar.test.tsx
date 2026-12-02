@@ -6,7 +6,11 @@ import { useWorkspacesStore } from "../../store/workspaces";
 import { chat, workspace } from "../../test/fixtures";
 import { AppToolbar } from "./AppToolbar";
 
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => opener);
+
 beforeEach(() => {
+  opener.openUrl.mockClear();
   useUIStore.getState().reset();
   useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: { w1: [chat()] } });
 });
@@ -54,19 +58,45 @@ it("Open in VS Code is hidden with no workspace", () => {
   expect(screen.queryByRole("button", { name: "Open in VS Code" })).not.toBeInTheDocument();
 });
 
-it("the GitHub pill shows sign-in state and opens the PR tab", async () => {
+it("the GitHub pill opens this workspace's repository on GitHub and explains its dot", async () => {
   const { handle } = await import("../../test/backend");
-  const { usePanelStore } = await import("../../store/panel");
   handle("gh_status", () => ({
     installed: true,
     host: "github.com",
     loggedIn: true,
     repo: "o/r",
     reason: null,
+    knownHost: true,
   }));
   useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
   render(<AppToolbar />);
-  const pill = await screen.findByRole("button", { name: "GitHub: signed in to github.com" });
+  const pill = await screen.findByRole("button", { name: "Open o/r on GitHub" });
+  expect(pill).toHaveAttribute(
+    "title",
+    "Open o/r on github.com. Green dot: the GitHub CLI is signed in, so pull requests and checks work.",
+  );
   await userEvent.click(pill);
-  expect(usePanelStore.getState().forWorkspace("w1").tab).toBe("pr");
+  expect(opener.openUrl).toHaveBeenCalledWith("https://github.com/o/r");
+});
+
+it("signed out, the GitHub pill explains the grey dot and opens Settings › Git", async () => {
+  const { handle } = await import("../../test/backend");
+  handle("gh_status", () => ({
+    installed: true,
+    host: "github.com",
+    loggedIn: false,
+    repo: "o/r",
+    reason: null,
+    knownHost: true,
+  }));
+  useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+  render(<AppToolbar />);
+  const pill = await screen.findByRole("button", { name: "GitHub: not signed in" });
+  expect(pill).toHaveAttribute(
+    "title",
+    "Grey dot: the GitHub CLI isn't signed in to github.com. Click to sign in (Settings › Git).",
+  );
+  await userEvent.click(pill);
+  expect(opener.openUrl).not.toHaveBeenCalled();
+  expect(useUIStore.getState().settingsTab).toBe("git");
 });
