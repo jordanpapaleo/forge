@@ -60,8 +60,25 @@ it("a running chat shows a spinner and a missing folder shows a warning", () => 
   });
   render(<LeftColumn />);
   const row = screen.getByRole("button", { name: /OAuth consent screen/ });
-  expect(within(row).getByLabelText("Agent running")).toBeInTheDocument();
+  expect(within(row).getByLabelText("Working")).toBeInTheDocument();
   expect(screen.getByTitle("Folder missing: /code/rfl-infra")).toBeInTheDocument();
+});
+
+it.each([
+  ["idle", "Idle"],
+  ["running", "Working"],
+  ["needsInput", "Needs attention: waiting for you"],
+  ["error", "Needs attention: the agent hit an error"],
+] as const)("a %s chat shows %s at the far right of its row", (status, label) => {
+  useWorkspacesStore.setState({
+    workspaces: [workspace()],
+    chatsByWorkspace: { w1: [chat({ status })] },
+    expanded: { w1: true },
+  });
+  render(<LeftColumn />);
+  const row = screen.getByRole("button", { name: /OAuth consent screen/ });
+  const badge = within(row).getByRole("img", { name: label });
+  expect(row.lastElementChild).toBe(badge);
 });
 
 it("the settings gear opens settings", async () => {

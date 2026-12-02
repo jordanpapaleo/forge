@@ -1,4 +1,5 @@
-// One chat in the left panel or the rail flyout: status slot, title, age.
+// One chat in the left panel or the rail flyout: title, age, and its status
+// (Idle / Working / Needs attention) at the far right.
 // Right-click: Rename, Delete chat….
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
@@ -10,24 +11,39 @@ import { useWorkspacesStore } from "../../store/workspaces";
 import { ContextMenu } from "../menu/ContextMenu";
 import { InlineRename } from "../menu/InlineRename";
 
-export function ChatStatusSlot({ chat }: { chat: Chat }) {
+/** Idle, Working, or Needs attention — shown at the far right of the row. */
+export function ChatStatusBadge({ chat }: { chat: Chat }) {
   if (chat.status === "running")
     return (
       <span
         role="img"
-        aria-label="Agent running"
+        aria-label="Working"
+        title="Working"
         className="loading loading-spinner h-3 w-3 shrink-0 text-primary"
       />
     );
-  if (chat.status === "needsInput" || chat.status === "error")
+  if (chat.status === "needsInput" || chat.status === "error") {
+    const label =
+      chat.status === "error"
+        ? "Needs attention: the agent hit an error"
+        : "Needs attention: waiting for you";
     return (
       <span
         role="img"
-        aria-label={chat.status === "error" ? "Agent error" : "Needs input"}
-        className={`h-2 w-2 shrink-0 rounded-full ${chat.status === "error" ? "bg-error" : "bg-warning"}`}
+        aria-label={label}
+        title={label}
+        className={`h-2.5 w-2.5 shrink-0 rounded-full ${chat.status === "error" ? "bg-error" : "bg-warning"}`}
       />
     );
-  return <span aria-hidden="true" className="w-3 shrink-0" />;
+  }
+  return (
+    <span
+      role="img"
+      aria-label="Idle"
+      title="Idle"
+      className="h-2.5 w-2.5 shrink-0 rounded-full border border-base-content/30"
+    />
+  );
 }
 
 export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
@@ -70,7 +86,6 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
           setMenu({ x: e.clientX, y: e.clientY });
         }}
       >
-        <ChatStatusSlot chat={chat} />
         <span className="min-w-0 flex-1 truncate">{chat.title}</span>
         {chat.runtime === "codex" && (
           <span
@@ -97,6 +112,7 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
           </span>
         )}
         <span className="shrink-0 text-[11px] text-muted">{relativeTime(chat.updatedAt)}</span>
+        <ChatStatusBadge chat={chat} />
       </button>
       {menu && (
         <ContextMenu
