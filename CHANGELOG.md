@@ -1,3 +1,13 @@
+## v0.3.0 — 2026-12-02
+
+- fix: the GitHub pill opens the workspace's repository and explains its dot
+- feat: chat rows show Idle, Working or Needs attention at the far right
+- feat: branch name under the chat box; context meter opens Usage
+- fix: Files tab shows hidden and git-ignored files (ignored ones dimmed)
+- fix: remove Add folder to workspace from the Files tab
+- fix: side panel tab order — Terminal, Files, Browser, Usage, Changes, PR
+- feat: model connections for any provider, default models, first-run setup
+
 ## v0.2.0 — 2026-12-02
 
 - feat: AI gateway connection for Claude chats; confirm before updating
