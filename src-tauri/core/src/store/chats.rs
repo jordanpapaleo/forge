@@ -1,0 +1,162 @@
+use rusqlite::{params, Row};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use super::workspaces::found;
+use super::{new_id, now, Result, Store, StoreError};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatStatus {
+    Idle,
+    Running,
+    NeedsInput,
+    Error,
+}
+
+impl ChatStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            ChatStatus::Idle => "idle",
+            ChatStatus::Running => "running",
+            ChatStatus::NeedsInput => "needsInput",
+            ChatStatus::Error => "error",
+        }
+    }
+
+    fn parse(s: &str) -> ChatStatus {
+        match s {
+            "running" => ChatStatus::Running,
+            "needsInput" => ChatStatus::NeedsInput,
+            "error" => ChatStatus::Error,
+            _ => ChatStatus::Idle,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Chat {
+    pub id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub runtime: String,
+    pub runtime_session_id: Option<String>,
+    pub model: Option<String>,
+    pub status: ChatStatus,
+    pub updated_at: String,
+}
+
+const COLUMNS: &str =
+    "id, workspace_id, title, runtime, runtime_session_id, model, status, updated_at";
+
+fn row_to_chat(r: &Row<'_>) -> rusqlite::Result<Chat> {
+    let status: String = r.get(6)?;
+    Ok(Chat {
+        id: r.get(0)?,
+        workspace_id: r.get(1)?,
+        title: r.get(2)?,
+        runtime: r.get(3)?,
+        runtime_session_id: r.get(4)?,
+        model: r.get(5)?,
+        status: ChatStatus::parse(&status),
+        updated_at: r.get(7)?,
+    })
+}
+
+impl Store {
+    pub fn create_chat(&self, workspace_id: &str, title: &str) -> Result<Chat> {
+        let id = new_id();
+        let at = now();
+        self.conn().execute(
+            "INSERT INTO chats(id, workspace_id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
+            params![id, workspace_id, title, at],
+        )?;
+        self.get_chat(&id)
+    }
+
+    pub fn get_chat(&self, id: &str) -> Result<Chat> {
+        self.conn()
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM chats WHERE id = ?1"),
+                [id],
+                row_to_chat,
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => StoreError::NotFound(format!("chat {id}")),
+                e => e.into(),
+            })
+    }
+
+    /// Chats in a workspace, most recently updated first.
+    pub fn list_chats(&self, workspace_id: &str) -> Result<Vec<Chat>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM chats WHERE workspace_id = ?1 ORDER BY updated_at DESC, id DESC"
+        ))?;
+        let chats = stmt
+            .query_map([workspace_id], row_to_chat)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(chats)
+    }
+
+    pub fn delete_chat(&self, id: &str) -> Result<()> {
+        let n = self
+            .conn()
+            .execute("DELETE FROM chats WHERE id = ?1", [id])?;
+        found(n, "chat", id)
+    }
+
+    pub fn rename_chat(&self, id: &str, title: &str) -> Result<()> {
+        self.update_chat(id, "title", title)
+    }
+
+    pub fn set_chat_session(&self, id: &str, runtime_session_id: &str) -> Result<()> {
+        self.update_chat(id, "runtime_session_id", runtime_session_id)
+    }
+
+    pub fn set_chat_status(&self, id: &str, status: ChatStatus) -> Result<()> {
+        self.update_chat(id, "status", status.as_str())
+    }
+
+    pub fn set_chat_model(&self, id: &str, model: &str) -> Result<()> {
+        self.update_chat(id, "model", model)
+    }
+
+    /// Chats left "running" by a quit or crash: end their open turn as
+    /// stopped and mark them idle. Returns how many were reset.
+    pub fn reset_running_chats(&self) -> Result<usize> {
+        let ids: Vec<String> = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare("SELECT id FROM chats WHERE status = 'running'")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
+            rows
+        };
+        for id in &ids {
+            self.append_events(
+                id,
+                &[crate::events::ForgeEvent::TurnFinished {
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    context_window: 0,
+                    cost_usd: 0.0,
+                    stopped: true,
+                }],
+            )?;
+            self.set_chat_status(id, ChatStatus::Idle)?;
+        }
+        Ok(ids.len())
+    }
+
+    fn update_chat(&self, id: &str, column: &'static str, value: &str) -> Result<()> {
+        let n = self.conn().execute(
+            &format!("UPDATE chats SET {column} = ?2, updated_at = ?3 WHERE id = ?1"),
+            params![id, value, now()],
+        )?;
+        found(n, "chat", id)
+    }
+}

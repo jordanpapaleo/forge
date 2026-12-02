@@ -1,0 +1,55 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useLayoutStore } from "../../store/layout";
+import { useUIStore } from "../../store/ui";
+import { useWorkspacesStore } from "../../store/workspaces";
+import { chat, workspace } from "../../test/fixtures";
+import { AppToolbar } from "./AppToolbar";
+
+beforeEach(() => {
+  useUIStore.getState().reset();
+  useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: { w1: [chat()] } });
+});
+
+it("panel toggles reflect and change layout state", async () => {
+  render(<AppToolbar />);
+  const left = screen.getByRole("button", { name: "Toggle left panel" });
+  expect(left).toHaveAttribute("aria-pressed", String(useLayoutStore.getState().leftOpen));
+  await userEvent.click(left);
+  expect(left).toHaveAttribute("aria-pressed", String(useLayoutStore.getState().leftOpen));
+  expect(screen.getByRole("button", { name: "Toggle right panel" })).toHaveAttribute(
+    "aria-pressed",
+  );
+});
+
+it("Back and Forward are disabled at the ends of history", () => {
+  render(<AppToolbar />);
+  expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
+});
+
+it("shows workspace / chat title with the chat title emphasized", () => {
+  useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+  render(<AppToolbar />);
+  expect(screen.getByText("reno-fitness-lab")).toBeInTheDocument();
+  const title = screen.getByText("OAuth consent screen");
+  expect(title).toHaveClass("font-semibold");
+  expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
+});
+
+it("Open in VS Code opens the current workspace", async () => {
+  const { handle, backend } = await import("../../test/backend");
+  handle("workspace_open_in_vscode", () => null);
+  useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+  render(<AppToolbar />);
+  await userEvent.click(screen.getByRole("button", { name: "Open in VS Code" }));
+  expect(backend.calls).toContainEqual({
+    cmd: "workspace_open_in_vscode",
+    args: { workspaceId: "w1" },
+  });
+});
+
+it("Open in VS Code is hidden with no workspace", () => {
+  render(<AppToolbar />);
+  expect(screen.queryByRole("button", { name: "Open in VS Code" })).not.toBeInTheDocument();
+});

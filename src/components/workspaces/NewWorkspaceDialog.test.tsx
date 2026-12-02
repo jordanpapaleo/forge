@@ -1,0 +1,140 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useToastStore } from "../../store/toast";
+import { useUIStore } from "../../store/ui";
+import { useWorkspacesStore } from "../../store/workspaces";
+import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
+
+const pick = vi.fn();
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: (...args: unknown[]) => pick(...args) }));
+
+const createWorkspace = vi.fn();
+
+beforeEach(() => {
+  pick.mockReset();
+  createWorkspace.mockReset();
+  useUIStore.getState().reset();
+  useUIStore.getState().setNewWorkspaceOpen(true);
+  useWorkspacesStore.setState({ createWorkspace });
+});
+
+async function addFolders(paths: string[]) {
+  pick.mockResolvedValueOnce(paths);
+  await userEvent.click(screen.getByRole("button", { name: "Add folder…" }));
+}
+
+it("Create is disabled until there is a name and a folder", async () => {
+  render(<NewWorkspaceDialog />);
+  const create = screen.getByRole("button", { name: "Create" });
+  expect(create).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Name"), "RFL");
+  expect(create).toBeDisabled();
+  await addFolders(["/code/app"]);
+  expect(create).toBeEnabled();
+});
+
+it("opens a multi-select folder picker and marks the first folder Primary", async () => {
+  render(<NewWorkspaceDialog />);
+  await addFolders(["/code/app", "/code/infra"]);
+  expect(pick).toHaveBeenCalledWith(expect.objectContaining({ directory: true, multiple: true }));
+  const rows = screen.getAllByRole("listitem");
+  expect(within(rows[0]).getByText("Primary")).toBeInTheDocument();
+  expect(within(rows[1]).queryByText("Primary")).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Agents can only read and write inside these folders."),
+  ).toBeInTheDocument();
+});
+
+it("a cancelled picker adds nothing; duplicates are ignored", async () => {
+  render(<NewWorkspaceDialog />);
+  pick.mockResolvedValueOnce(null);
+  await userEvent.click(screen.getByRole("button", { name: "Add folder…" }));
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  await addFolders(["/code/app"]);
+  await addFolders(["/code/app"]);
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+});
+
+it("read-only and remove work per folder; create sends them", async () => {
+  createWorkspace.mockResolvedValue({ id: "w1" });
+  render(<NewWorkspaceDialog />);
+  await userEvent.type(screen.getByLabelText("Name"), "  RFL ");
+  await addFolders(["/code/app", "/code/docs", "/code/tmp"]);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Read-only: docs" }));
+  await userEvent.click(screen.getByRole("button", { name: "Remove tmp" }));
+  await userEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(createWorkspace).toHaveBeenCalledWith({
+    name: "RFL",
+    folders: [
+      { path: "/code/app", readOnly: false },
+      { path: "/code/docs", readOnly: true },
+    ],
+    modelOverride: null,
+    devCommand: null,
+  });
+  expect(useUIStore.getState().newWorkspaceOpen).toBe(false);
+});
+
+it("a backend error is reported and the dialog stays open", async () => {
+  createWorkspace.mockRejectedValue(new Error("Folder path must be absolute"));
+  render(<NewWorkspaceDialog />);
+  await userEvent.type(screen.getByLabelText("Name"), "RFL");
+  await addFolders(["/code/app"]);
+  await userEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(useUIStore.getState().newWorkspaceOpen).toBe(true);
+  expect(useToastStore.getState().toasts.at(-1)?.message).toMatch(/Folder path must be absolute/);
+});
+
+it("Cancel closes the dialog", async () => {
+  render(<NewWorkspaceDialog />);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(useUIStore.getState().newWorkspaceOpen).toBe(false);
+});
+
+describe("editing an existing workspace", () => {
+  const updateWorkspace = vi.fn();
+  beforeEach(async () => {
+    const { workspace } = await import("../../test/fixtures");
+    const w = workspace();
+    w.folders[1].readOnly = true;
+    updateWorkspace.mockReset();
+    useUIStore.getState().reset();
+    useUIStore.getState().editWorkspace("w1");
+    useWorkspacesStore.setState({ workspaces: [w], updateWorkspace });
+  });
+
+  it("is prefilled with the name and folders", () => {
+    render(<NewWorkspaceDialog />);
+    expect(screen.getByRole("heading", { name: "Edit workspace" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("reno-fitness-lab");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("checkbox", { name: "Read-only: rfl-infra" })).toBeChecked();
+  });
+
+  it("Save sends the edited workspace and closes", async () => {
+    updateWorkspace.mockResolvedValue(undefined);
+    render(<NewWorkspaceDialog />);
+    await userEvent.clear(screen.getByLabelText("Name"));
+    await userEvent.type(screen.getByLabelText("Name"), "RFL");
+    await userEvent.click(screen.getByRole("button", { name: "Remove rfl-infra" }));
+    await addFolders(["/code/docs"]);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateWorkspace).toHaveBeenCalledWith("w1", {
+      name: "RFL",
+      folders: [
+        { path: "/code/reno-fitness-lab", readOnly: false },
+        { path: "/code/docs", readOnly: false },
+      ],
+      modelOverride: null,
+      devCommand: null,
+    });
+    expect(useUIStore.getState().editingWorkspaceId).toBeNull();
+  });
+
+  it("Cancel leaves it unchanged", async () => {
+    render(<NewWorkspaceDialog />);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(updateWorkspace).not.toHaveBeenCalled();
+    expect(useUIStore.getState().editingWorkspaceId).toBeNull();
+  });
+});

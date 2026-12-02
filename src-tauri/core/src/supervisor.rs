@@ -1,0 +1,713 @@
+//! Owns one long-lived `claude` process per active chat.
+//!
+//! Sending records the user's message, then writes a stream-json user line to
+//! the chat's process (spawning it, or resuming its saved session, when
+//! needed). A reader thread turns stdout into `ForgeEvent`s, stores them, and
+//! hands them to the `Sink` (the app emits them to the window). Each message
+//! is one turn; a message sent while a turn runs is queued by Claude Code and
+//! gets its own turn. Processes outlive chat switches; idle ones are reaped
+//! and resumed on the next message.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use ts_rs::TS;
+
+use crate::env;
+use crate::events::{Attachment, ForgeEvent};
+use crate::runtime::claude::launch::{self, AgentMode, LaunchSpec, SessionMode};
+use crate::runtime::claude::parser::ClaudeStreamParser;
+use crate::store::{Chat, ChatStatus, Store, StoredEvent};
+
+const STDERR_TAIL: usize = 2000;
+/// How long a closing process gets after stdin closes, then after SIGTERM.
+const EXIT_GRACE: Duration = Duration::from_millis(1500);
+const TERM_GRACE: Duration = Duration::from_millis(500);
+/// The title the UI gives new chats; the first message replaces it.
+pub const NEW_CHAT_TITLE: &str = "New chat";
+
+/// Where stored and streaming events go (the app emits them to the window).
+pub trait Sink: Send + Sync {
+    fn event(&self, chat_id: &str, event: &StoredEvent);
+    fn chat(&self, chat: &Chat);
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SendOptions {
+    pub model: Option<String>,
+    pub mode: AgentMode,
+}
+
+struct Proc {
+    child: Mutex<Child>,
+    stdin: Mutex<Option<ChildStdin>>,
+    parser: Mutex<ClaudeStreamParser>,
+    /// Turns sent but not yet finished (a queued follow-up counts too).
+    pending: AtomicUsize,
+    /// Set when Forge ends the process on purpose (quit, idle reap, respawn).
+    closed: AtomicBool,
+    /// Set once the process's exit has been handled (reader or watcher).
+    ended: AtomicBool,
+    last_activity: Mutex<Instant>,
+    opts: SendOptions,
+    pid: u32,
+}
+
+impl Proc {
+    fn busy(&self) -> bool {
+        self.pending.load(Ordering::SeqCst) > 0
+    }
+
+    /// One turn finished. Returns the turns still outstanding.
+    fn finish_turn(&self) -> usize {
+        let prev = self
+            .pending
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                Some(n.saturating_sub(1))
+            })
+            .unwrap_or(0);
+        prev.saturating_sub(1)
+    }
+
+    fn write_line(&self, value: &Value) -> std::io::Result<()> {
+        let mut guard = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
+        let stdin = guard
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("stdin closed"))?;
+        writeln!(stdin, "{value}")?;
+        stdin.flush()
+    }
+
+    fn exited_within(&self, grace: Duration) -> bool {
+        let deadline = Instant::now() + grace;
+        loop {
+            let done = self
+                .child
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .try_wait()
+                .map(|s| s.is_some())
+                .unwrap_or(true);
+            if done {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Ends the process and everything it started (it runs in its own
+    /// process group): close stdin and let Claude Code exit, then SIGTERM the
+    /// group, then SIGKILL it.
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let exited = self.exited_within(EXIT_GRACE);
+        if !exited {
+            signal_group(self.pid, "TERM");
+            if !self.exited_within(TERM_GRACE) {
+                signal_group(self.pid, "KILL");
+            }
+        }
+        // Children (MCP servers, background jobs) may outlive a clean exit.
+        signal_group(self.pid, "TERM");
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn signal_group(pgid: u32, signal: &str) {
+    let _ = Command::new("/bin/kill")
+        .args([format!("-{signal}"), format!("-{pgid}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+struct Inner {
+    store: Arc<Store>,
+    sink: Arc<dyn Sink>,
+    claude_path: Option<PathBuf>,
+    path_env: Option<String>,
+    env: Vec<(String, String)>,
+    idle_timeout: Duration,
+    procs: Mutex<HashMap<String, Arc<Proc>>>,
+}
+
+pub struct Supervisor {
+    inner: Arc<Inner>,
+}
+
+impl Supervisor {
+    pub fn new(store: Arc<Store>, sink: Arc<dyn Sink>) -> Supervisor {
+        Supervisor {
+            inner: Arc::new(Inner {
+                store,
+                sink,
+                claude_path: None,
+                path_env: None,
+                env: Vec::new(),
+                idle_timeout: Duration::from_secs(600),
+                procs: Mutex::new(HashMap::new()),
+            }),
+        }
+    }
+
+    fn inner_mut(&mut self) -> &mut Inner {
+        Arc::get_mut(&mut self.inner).expect("configure the supervisor before use")
+    }
+
+    /// Use a specific `claude` binary (tests use a fake).
+    pub fn with_claude_path(mut self, path: PathBuf) -> Self {
+        self.inner_mut().claude_path = Some(path);
+        self
+    }
+
+    /// Use this PATH instead of the login shell's (tests).
+    pub fn with_path_env(mut self, path: String) -> Self {
+        self.inner_mut().path_env = Some(path);
+        self
+    }
+
+    pub fn with_env(mut self, vars: Vec<(String, String)>) -> Self {
+        self.inner_mut().env = vars;
+        self
+    }
+
+    pub fn with_idle_timeout(mut self, timeout: Duration) -> Self {
+        self.inner_mut().idle_timeout = timeout;
+        self
+    }
+
+    /// Sends a user message. The message is recorded first, so it is never
+    /// lost; anything that stops it reaching Claude Code is shown inline.
+    pub fn send(
+        &self,
+        chat_id: &str,
+        text: &str,
+        attachments: Vec<Attachment>,
+        opts: SendOptions,
+    ) -> Result<(), String> {
+        let inner = &self.inner;
+        inner.title_new_chat(chat_id, text);
+        let queued = inner
+            .procs
+            .lock()
+            .unwrap()
+            .get(chat_id)
+            .is_some_and(|p| p.busy() && !p.closed.load(Ordering::SeqCst));
+        let line = user_line(text, &attachments);
+        inner.record(
+            chat_id,
+            vec![ForgeEvent::UserMessage {
+                text: text.to_string(),
+                queued,
+                attachments,
+            }],
+        );
+        if !queued {
+            inner.set_status(chat_id, ChatStatus::Running);
+        }
+        let line = match line {
+            Ok(l) => l,
+            Err(message) => {
+                inner.fail_turn(chat_id, message);
+                return Ok(());
+            }
+        };
+        let proc = match self.process_for(chat_id, &opts) {
+            Ok(p) => p,
+            Err(message) => {
+                inner.fail_turn(chat_id, message);
+                return Ok(());
+            }
+        };
+        proc.pending.fetch_add(1, Ordering::SeqCst);
+        *proc.last_activity.lock().unwrap() = Instant::now();
+        if let Err(e) = proc.write_line(&line) {
+            proc.pending.store(0, Ordering::SeqCst);
+            inner.fail_turn(chat_id, format!("Couldn't reach Claude Code: {e}"));
+        }
+        Ok(())
+    }
+
+    /// Interrupts the chat's running turn (the process stays up).
+    pub fn stop(&self, chat_id: &str) -> Result<(), String> {
+        let proc = self.inner.procs.lock().unwrap().get(chat_id).cloned();
+        let Some(proc) = proc else { return Ok(()) };
+        if !proc.busy() {
+            return Ok(());
+        }
+        proc.parser.lock().unwrap().interrupt_requested();
+        proc.write_line(&json!({
+            "type": "control_request",
+            "request_id": uuid::Uuid::new_v4().to_string(),
+            "request": { "subtype": "interrupt" },
+        }))
+        .map_err(|e| e.to_string())
+    }
+
+    /// Ends a chat's process (the chat or its workspace is being deleted).
+    pub fn close_chat(&self, chat_id: &str) {
+        let proc = self.inner.procs.lock().unwrap().remove(chat_id);
+        if let Some(p) = proc {
+            p.close();
+        }
+    }
+
+    /// Ends a chat's process only if no turn is running, so the next message
+    /// respawns it with the workspace's current folders. Returns whether it
+    /// was closed (or there was none).
+    pub fn close_if_idle(&self, chat_id: &str) -> bool {
+        let proc = {
+            let mut procs = self.inner.procs.lock().unwrap();
+            match procs.get(chat_id) {
+                Some(p) if p.busy() => return false,
+                Some(_) => procs.remove(chat_id),
+                None => None,
+            }
+        };
+        if let Some(p) = proc {
+            p.close();
+        }
+        true
+    }
+
+    /// Ends every chat process (app exit), in parallel.
+    pub fn shutdown_all(&self) {
+        let procs: Vec<_> = self.inner.procs.lock().unwrap().drain().collect();
+        let handles: Vec<_> = procs
+            .into_iter()
+            .map(|(_, p)| std::thread::spawn(move || p.close()))
+            .collect();
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    /// Ends processes with no turn outstanding that have been idle longer
+    /// than the timeout.
+    pub fn reap_idle(&self) {
+        let timeout = self.inner.idle_timeout;
+        let idle: Vec<_> = {
+            let mut procs = self.inner.procs.lock().unwrap();
+            let ids: Vec<String> = procs
+                .iter()
+                .filter(|(_, p)| !p.busy() && p.last_activity.lock().unwrap().elapsed() >= timeout)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter().filter_map(|id| procs.remove(&id)).collect()
+        };
+        for p in idle {
+            p.close();
+        }
+    }
+
+    /// Reaps idle processes every 30 s until the supervisor is dropped.
+    pub fn spawn_reaper(&self) {
+        let weak: Weak<Inner> = Arc::downgrade(&self.inner);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(30));
+            let Some(inner) = weak.upgrade() else { return };
+            Supervisor { inner }.reap_idle();
+        });
+    }
+
+    pub fn child_pids(&self) -> Vec<u32> {
+        self.inner
+            .procs
+            .lock()
+            .unwrap()
+            .values()
+            .map(|p| p.pid)
+            .collect()
+    }
+
+    /// The chat's live process, respawned when missing or when its model/mode
+    /// changed between turns. Errors are user-facing explanations.
+    fn process_for(&self, chat_id: &str, opts: &SendOptions) -> Result<Arc<Proc>, String> {
+        let inner = &self.inner;
+        let existing = inner.procs.lock().unwrap().get(chat_id).cloned();
+        if let Some(p) = existing {
+            let alive = !p.closed.load(Ordering::SeqCst);
+            if alive && (p.busy() || p.opts == *opts) {
+                return Ok(p);
+            }
+            inner.procs.lock().unwrap().remove(chat_id);
+            p.close();
+        }
+        let chat = inner.store.get_chat(chat_id).map_err(|e| e.to_string())?;
+        let workspace = inner
+            .store
+            .get_workspace(&chat.workspace_id)
+            .map_err(|e| e.to_string())?;
+        let primary = workspace
+            .folders
+            .first()
+            .ok_or("This workspace has no folders.")?
+            .path
+            .clone();
+        if !primary.is_dir() {
+            return Err(format!(
+                "Folder missing: {}. Move it back or remove it from the workspace.",
+                primary.display()
+            ));
+        }
+        let path_env = inner.path_env.clone().unwrap_or_else(env::login_path);
+        let claude = match &inner.claude_path {
+            Some(p) => p.clone(),
+            None => launch::preflight(&path_env)?,
+        };
+        // The session id is saved only once Claude Code reports the session
+        // (SessionStarted), so a failed start never leaves a dead --resume.
+        let session = match chat.runtime_session_id {
+            Some(id) => SessionMode::Resume(id),
+            None => SessionMode::New(uuid::Uuid::new_v4().to_string()),
+        };
+        let spec = LaunchSpec {
+            primary: primary.clone(),
+            extra_dirs: workspace.folders[1..]
+                .iter()
+                .map(|f| f.path.clone())
+                .collect(),
+            read_only: workspace
+                .folders
+                .iter()
+                .filter(|f| f.read_only)
+                .map(|f| f.path.clone())
+                .collect(),
+            session,
+            model: opts.model.clone().or(workspace.model_override.clone()),
+            mode: opts.mode,
+        };
+        let mut child = Command::new(&claude)
+            .args(launch::claude_args(&spec))
+            .current_dir(&primary)
+            .env("PATH", &path_env)
+            .envs(inner.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // Its own process group, so quitting can end everything it started.
+            .process_group(0)
+            .spawn()
+            .map_err(|e| format!("Couldn't start Claude Code ({}): {e}", claude.display()))?;
+        let stdout = child.stdout.take().ok_or("no stdout")?;
+        let stderr = child.stderr.take().ok_or("no stderr")?;
+        let stdin = child.stdin.take();
+        let proc = Arc::new(Proc {
+            pid: child.id(),
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            parser: Mutex::new(ClaudeStreamParser::new()),
+            pending: AtomicUsize::new(0),
+            closed: AtomicBool::new(false),
+            ended: AtomicBool::new(false),
+            last_activity: Mutex::new(Instant::now()),
+            opts: opts.clone(),
+        });
+        inner
+            .procs
+            .lock()
+            .unwrap()
+            .insert(chat_id.to_string(), proc.clone());
+
+        // Stderr is read in chunks into a bounded buffer, so text written
+        // before an exit is captured even if the pipe never reaches EOF.
+        let stderr_tail = Arc::new(Mutex::new(Vec::<u8>::new()));
+        {
+            let buf = stderr_tail.clone();
+            let mut stderr = stderr;
+            std::thread::spawn(move || {
+                let mut chunk = [0u8; 4096];
+                while let Ok(n) = stderr.read(&mut chunk) {
+                    if n == 0 {
+                        break;
+                    }
+                    let mut b = buf.lock().unwrap();
+                    b.extend_from_slice(&chunk[..n]);
+                    let excess = b.len().saturating_sub(STDERR_TAIL);
+                    b.drain(..excess);
+                }
+            });
+        }
+        {
+            let inner = self.inner.clone();
+            let proc = proc.clone();
+            let chat_id = chat_id.to_string();
+            let tail = stderr_tail.clone();
+            std::thread::spawn(move || {
+                inner.read_loop(&chat_id, &proc, stdout);
+                inner.on_exit(&chat_id, &proc, &tail);
+            });
+        }
+        {
+            // On macOS a process spawned at the same moment can inherit a
+            // copy of our pipe, so EOF may never come. Watch for the exit
+            // itself too, then let the reader drain what is buffered.
+            let inner = self.inner.clone();
+            let proc = proc.clone();
+            let chat_id = chat_id.to_string();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(100));
+                if proc.ended.load(Ordering::SeqCst) {
+                    return;
+                }
+                let exited = proc
+                    .child
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .try_wait()
+                    .map(|s| s.is_some())
+                    .unwrap_or(true);
+                if exited {
+                    std::thread::sleep(Duration::from_millis(300));
+                    inner.on_exit(&chat_id, &proc, &stderr_tail);
+                    return;
+                }
+            });
+        }
+        Ok(proc)
+    }
+}
+
+impl Inner {
+    fn read_loop(&self, chat_id: &str, proc: &Arc<Proc>, stdout: std::process::ChildStdout) {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if proc.ended.load(Ordering::SeqCst) {
+                break;
+            }
+            let events = proc.parser.lock().unwrap().feed(&line);
+            if !events.is_empty() {
+                self.handle(chat_id, proc, events);
+            }
+        }
+    }
+
+    /// The process ended (seen by the reader at EOF or by the exit watcher,
+    /// whichever comes first; handled once). If a turn was outstanding and
+    /// Forge didn't end it on purpose, fail the turn with the exit reason.
+    fn on_exit(&self, chat_id: &str, proc: &Arc<Proc>, stderr_tail: &Mutex<Vec<u8>>) {
+        if proc.ended.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Poll (don't block holding the child lock) so `close()` can still
+        // signal it.
+        let mut status = None;
+        let deadline = Instant::now() + EXIT_GRACE + TERM_GRACE + Duration::from_secs(1);
+        while Instant::now() < deadline {
+            let polled = proc
+                .child
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .try_wait();
+            match polled {
+                Ok(Some(s)) => {
+                    status = Some(s);
+                    break;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => break,
+            }
+        }
+        {
+            let mut procs = self.procs.lock().unwrap();
+            if procs.get(chat_id).is_some_and(|p| Arc::ptr_eq(p, proc)) {
+                procs.remove(chat_id);
+            }
+        }
+        if proc.closed.load(Ordering::SeqCst) || !proc.busy() {
+            return;
+        }
+        // Let the stderr reader catch up with what was written before exit.
+        std::thread::sleep(Duration::from_millis(150));
+        let tail = String::from_utf8_lossy(&stderr_tail.lock().unwrap())
+            .trim()
+            .to_string();
+        let code = status
+            .and_then(|s| s.code())
+            .map(|c| format!("code {c}"))
+            .unwrap_or_else(|| "a signal".into());
+        let reason = if tail.is_empty() {
+            format!("Claude Code exited with {code}.")
+        } else {
+            format!("Claude Code exited with {code}: {tail}")
+        };
+        let events = proc.parser.lock().unwrap().finish_abnormally(&reason);
+        proc.pending.store(0, Ordering::SeqCst);
+        self.handle(chat_id, proc, events);
+        self.set_status(chat_id, ChatStatus::Error);
+    }
+
+    fn handle(&self, chat_id: &str, proc: &Proc, events: Vec<ForgeEvent>) {
+        let mut errored = false;
+        let mut turns_done = 0;
+        for e in &events {
+            match e {
+                ForgeEvent::SessionStarted {
+                    runtime_session_id, ..
+                } if !runtime_session_id.is_empty() => {
+                    let _ = self.store.set_chat_session(chat_id, runtime_session_id);
+                }
+                ForgeEvent::RuntimeError { .. } => errored = true,
+                ForgeEvent::TurnFinished { .. } => turns_done += 1,
+                _ => {}
+            }
+        }
+        self.record(chat_id, events);
+        if turns_done == 0 && !errored {
+            return;
+        }
+        *proc.last_activity.lock().unwrap() = Instant::now();
+        let mut remaining = proc.pending.load(Ordering::SeqCst);
+        for _ in 0..turns_done {
+            remaining = proc.finish_turn();
+        }
+        if errored {
+            self.set_status(chat_id, ChatStatus::Error);
+        } else if remaining == 0 {
+            self.set_status(chat_id, ChatStatus::Idle);
+        }
+    }
+
+    /// The message couldn't reach Claude Code: show why, and end the turn.
+    fn fail_turn(&self, chat_id: &str, message: String) {
+        self.record(
+            chat_id,
+            vec![
+                ForgeEvent::RuntimeError {
+                    message,
+                    retryable: true,
+                },
+                ForgeEvent::TurnFinished {
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    context_window: 0,
+                    cost_usd: 0.0,
+                    stopped: false,
+                },
+            ],
+        );
+        self.set_status(chat_id, ChatStatus::Error);
+    }
+
+    /// Stores non-delta events (in order) and passes every event to the sink.
+    /// Deltas are delivered with seq 0: shown live, never stored.
+    fn record(&self, chat_id: &str, events: Vec<ForgeEvent>) {
+        for event in events {
+            let stored = if event.is_delta() {
+                StoredEvent {
+                    seq: 0,
+                    at: String::new(),
+                    event,
+                }
+            } else {
+                match self
+                    .store
+                    .append_events(chat_id, std::slice::from_ref(&event))
+                {
+                    Ok(seq) => StoredEvent {
+                        seq,
+                        at: String::new(),
+                        event,
+                    },
+                    Err(_) => continue,
+                }
+            };
+            self.sink.event(chat_id, &stored);
+        }
+    }
+
+    /// Names a chat after its first message (chats start as "New chat").
+    fn title_new_chat(&self, chat_id: &str, text: &str) {
+        let Ok(chat) = self.store.get_chat(chat_id) else {
+            return;
+        };
+        if chat.title != NEW_CHAT_TITLE {
+            return;
+        }
+        if let Some(title) = title_from(text) {
+            let _ = self.store.rename_chat(chat_id, &title);
+        }
+    }
+
+    fn set_status(&self, chat_id: &str, status: ChatStatus) {
+        if self.store.set_chat_status(chat_id, status).is_ok() {
+            if let Ok(chat) = self.store.get_chat(chat_id) {
+                self.sink.chat(&chat);
+            }
+        }
+    }
+}
+
+/// A chat title from the first message: its first line, at most 60 chars.
+/// `None` when the message has no text (an image only).
+pub fn title_from(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    if line.chars().count() <= 60 {
+        return Some(line.to_string());
+    }
+    let cut: String = line.chars().take(59).collect();
+    Some(format!("{}…", cut.trim_end()))
+}
+
+/// The stream-json user line: a text block, then one base64 image block per
+/// attachment (read from its saved file).
+fn user_line(text: &str, attachments: &[Attachment]) -> Result<Value, String> {
+    let mut content = Vec::new();
+    if !text.trim().is_empty() || attachments.is_empty() {
+        content.push(json!({ "type": "text", "text": text }));
+    }
+    for a in attachments {
+        let bytes = std::fs::read(&a.path).map_err(|e| format!("Couldn't read {}: {e}", a.path))?;
+        content.push(json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": a.media_type,
+                "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+            },
+        }));
+    }
+    Ok(json!({ "type": "user", "message": { "role": "user", "content": content } }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn title_is_the_first_line() {
+        assert_eq!(
+            title_from("  Fix login\nmore").as_deref(),
+            Some("Fix login")
+        );
+    }
+
+    #[test]
+    fn long_titles_are_cut_to_60_with_an_ellipsis() {
+        let t = title_from(&"a".repeat(200)).unwrap();
+        assert_eq!(t.chars().count(), 60);
+        assert!(t.ends_with('…'));
+    }
+
+    #[test]
+    fn blank_text_gives_no_title() {
+        assert_eq!(title_from("   \n  "), None);
+    }
+}

@@ -1,0 +1,95 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useChatStore } from "../../store/chat";
+import { backend, handle } from "../../test/backend";
+import { ChatView } from "./ChatView";
+
+beforeEach(() => {
+  useChatStore.setState({ chats: {} });
+  Element.prototype.scrollIntoView = vi.fn();
+  handle("chat_events", () => []);
+  handle("chat_send", () => null);
+  handle("chat_stop", () => null);
+});
+
+const userMsg = (text: string, seq: number) => ({
+  seq,
+  at: "",
+  event: { type: "userMessage" as const, text, queued: false, attachments: [] },
+});
+
+it("an empty chat shows a prompt and the composer", async () => {
+  render(<ChatView chatId="c1" />);
+  expect(await screen.findByText("What should we work on?")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Message the agent" })).toBeInTheDocument();
+});
+
+it("sending calls chat_send and scrolls to the new message", async () => {
+  render(<ChatView chatId="c1" />);
+  await screen.findByText("What should we work on?");
+  await userEvent.type(screen.getByRole("textbox", { name: "Message the agent" }), "go{Enter}");
+  expect(backend.calls.some((c) => c.cmd === "chat_send" && c.args.text === "go")).toBe(true);
+  act(() => useChatStore.getState().receive("c1", userMsg("go", 1)));
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+});
+
+it("the running bar shows while running; Stop and ⌃C both stop", async () => {
+  render(<ChatView chatId="c1" />);
+  await screen.findByText("What should we work on?");
+  act(() => useChatStore.getState().receive("c1", userMsg("go", 1)));
+  const stop = screen.getByRole("button", { name: /Stop/ });
+  await userEvent.click(stop);
+  fireEvent.keyDown(document, { key: "c", ctrlKey: true });
+  await waitFor(() => expect(backend.calls.filter((c) => c.cmd === "chat_stop")).toHaveLength(2));
+  act(() =>
+    useChatStore.getState().receive("c1", {
+      seq: 2,
+      at: "",
+      event: {
+        type: "turnFinished",
+        inputTokens: 1,
+        outputTokens: 1,
+        contextWindow: 10,
+        costUsd: 0,
+        stopped: false,
+      },
+    }),
+  );
+  expect(screen.queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
+});
+
+it("Retry resends the last user message", async () => {
+  render(<ChatView chatId="c1" />);
+  await screen.findByText("What should we work on?");
+  act(() => {
+    useChatStore.getState().receive("c1", userMsg("build it", 1));
+    useChatStore.getState().receive("c1", {
+      seq: 2,
+      at: "",
+      event: { type: "runtimeError", message: "boom", retryable: true },
+    });
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(backend.calls.filter((c) => c.cmd === "chat_send").at(-1)?.args.text).toBe("build it");
+});
+
+it("shows the session's model and skill count", async () => {
+  render(<ChatView chatId="c1" />);
+  await screen.findByText("What should we work on?");
+  act(() =>
+    useChatStore.getState().receive("c1", {
+      seq: 1,
+      at: "",
+      event: {
+        type: "sessionStarted",
+        runtimeSessionId: "s",
+        model: "claude-opus-5-5",
+        skills: ["a", "b", "c"],
+        mcpServers: [{ name: "helm", status: "connected" }],
+        tools: [],
+        runtimeVersion: "2.1.328",
+      },
+    }),
+  );
+  expect(screen.getByText(/Claude Code · claude-opus-5-5 · 3 skills · 1 MCP/)).toBeInTheDocument();
+});

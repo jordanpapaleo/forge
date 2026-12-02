@@ -1,0 +1,470 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use forge_core::events::{Attachment, ForgeEvent, StepStatus};
+use forge_core::store::{Chat, ChatStatus, NewFolder, NewWorkspace, Store, StoredEvent};
+use forge_core::supervisor::{SendOptions, Sink, Supervisor};
+
+#[derive(Default)]
+struct Collector {
+    events: Mutex<Vec<(String, StoredEvent)>>,
+    chats: Mutex<Vec<Chat>>,
+    cv: Condvar,
+}
+
+impl Sink for Collector {
+    fn event(&self, chat_id: &str, event: &StoredEvent) {
+        self.events
+            .lock()
+            .unwrap()
+            .push((chat_id.into(), event.clone()));
+        self.cv.notify_all();
+    }
+    fn chat(&self, chat: &Chat) {
+        self.chats.lock().unwrap().push(chat.clone());
+        self.cv.notify_all();
+    }
+}
+
+impl Collector {
+    fn wait_for(&self, what: &str, pred: impl Fn(&[(String, StoredEvent)]) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut events = self.events.lock().unwrap();
+        while !pred(&events) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "timed out waiting for {what}: {events:#?}");
+            events = self.cv.wait_timeout(events, left).unwrap().0;
+        }
+    }
+    fn kinds(&self) -> Vec<String> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, e)| {
+                serde_json::to_value(&e.event).unwrap()["type"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    }
+}
+
+fn turns(events: &[(String, StoredEvent)]) -> usize {
+    events
+        .iter()
+        .filter(|(_, e)| matches!(e.event, ForgeEvent::TurnFinished { .. }))
+        .count()
+}
+
+struct Env {
+    dir: tempfile::TempDir,
+    store: Arc<Store>,
+    sink: Arc<Collector>,
+    sup: Supervisor,
+    chat: Chat,
+}
+
+impl Env {
+    fn new(mode: &str, fixture: &str) -> Env {
+        Self::with_idle(mode, fixture, Duration::from_secs(600))
+    }
+
+    fn with_idle(mode: &str, fixture: &str, idle: Duration) -> Env {
+        let dir = tempfile::tempdir().unwrap();
+        let ws_dir = dir.path().join("ws");
+        std::fs::create_dir_all(&ws_dir).unwrap();
+        let store = Arc::new(Store::open(&dir.path().join("forge.db")).unwrap());
+        let w = store
+            .create_workspace(NewWorkspace {
+                name: "w".into(),
+                folders: vec![NewFolder {
+                    path: ws_dir,
+                    read_only: false,
+                }],
+                model_override: None,
+                dev_command: None,
+            })
+            .unwrap();
+        let chat = store.create_chat(&w.id, "New chat").unwrap();
+        let sink = Arc::new(Collector::default());
+        let manifest = env!("CARGO_MANIFEST_DIR");
+        let envs = vec![
+            ("FAKE_MODE".to_string(), mode.to_string()),
+            (
+                "FAKE_FIXTURE".to_string(),
+                format!("{manifest}/tests/fixtures/claude/{fixture}"),
+            ),
+            (
+                "FAKE_ARGS".to_string(),
+                dir.path().join("args.log").display().to_string(),
+            ),
+            (
+                "FAKE_STDIN".to_string(),
+                dir.path().join("stdin.log").display().to_string(),
+            ),
+            (
+                "FAKE_BGPID".to_string(),
+                dir.path().join("bg.pid").display().to_string(),
+            ),
+        ];
+        let sup = Supervisor::new(store.clone(), sink.clone())
+            .with_claude_path(PathBuf::from(format!("{manifest}/tests/fake-claude.sh")))
+            .with_env(envs)
+            .with_idle_timeout(idle);
+        Env {
+            dir,
+            store,
+            sink,
+            sup,
+            chat,
+        }
+    }
+
+    fn file(&self, name: &str) -> String {
+        std::fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
+    }
+
+    fn send(&self, text: &str) {
+        self.sup
+            .send(&self.chat.id, text, vec![], SendOptions::default())
+            .unwrap();
+    }
+}
+
+#[test]
+fn replaying_a_turn_stores_events_and_ends_idle() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.send("read the readme");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let stored = env.store.list_events(&env.chat.id, None).unwrap();
+    assert!(matches!(
+        stored[0].event,
+        ForgeEvent::UserMessage { queued: false, .. }
+    ));
+    assert!(matches!(
+        stored.last().unwrap().event,
+        ForgeEvent::TurnFinished { .. }
+    ));
+    let chat = env.store.get_chat(&env.chat.id).unwrap();
+    assert_eq!(chat.status, ChatStatus::Idle);
+    assert!(chat.runtime_session_id.is_some());
+    assert!(env
+        .sink
+        .chats
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|c| c.status == ChatStatus::Running));
+}
+
+#[test]
+fn new_chat_spawns_with_session_id_and_saves_it() {
+    let env = Env::new("replay", "two_messages.jsonl");
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let args = env.file("args.log");
+    let id = args
+        .split("--session-id ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("spawned with --session-id");
+    assert!(uuid::Uuid::parse_str(id).is_ok(), "{id}");
+    assert!(!args.contains("--resume"), "{args}");
+    // Saved before spawning (then confirmed by the session's init event).
+    assert!(env
+        .store
+        .get_chat(&env.chat.id)
+        .unwrap()
+        .runtime_session_id
+        .is_some());
+}
+
+#[test]
+fn second_send_while_running_is_queued_on_the_same_process() {
+    let env = Env::new("hang", "simple_read.jsonl");
+    env.send("first");
+    env.sink.wait_for("step start", |e| {
+        e.iter()
+            .any(|(_, x)| matches!(x.event, ForgeEvent::StepStarted { .. }))
+    });
+    env.send("second");
+    env.sink.wait_for("queued message", |e| {
+        e.iter().any(|(_, x)| {
+            matches!(&x.event, ForgeEvent::UserMessage { queued: true, text, .. } if text == "second")
+        })
+    });
+    assert_eq!(env.file("args.log").lines().count(), 1, "one process");
+    env.sup.shutdown_all();
+}
+
+#[test]
+fn attachment_is_sent_as_a_base64_image_block() {
+    let env = Env::new("replay", "image_input.jsonl");
+    let img = env.dir.path().join("red.png");
+    std::fs::write(&img, b"\x89PNGfake").unwrap();
+    let att = Attachment {
+        path: img.display().to_string(),
+        media_type: "image/png".into(),
+        width: 1,
+        height: 1,
+    };
+    env.sup
+        .send(
+            &env.chat.id,
+            "what color?",
+            vec![att],
+            SendOptions::default(),
+        )
+        .unwrap();
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let line: serde_json::Value =
+        serde_json::from_str(env.file("stdin.log").lines().next().unwrap()).unwrap();
+    let content = &line["message"]["content"];
+    assert_eq!(content[0]["type"], "text");
+    assert_eq!(content[0]["text"], "what color?");
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["source"]["media_type"], "image/png");
+    assert_eq!(content[1]["source"]["data"], "iVBOR2Zha2U=");
+}
+
+#[test]
+fn crash_mid_turn_fails_steps_reports_error_and_next_send_resumes() {
+    let env = Env::new("crash", "simple_read.jsonl");
+    env.send("build it");
+    env.sink.wait_for("runtime error", |e| {
+        e.iter()
+            .any(|(_, x)| matches!(x.event, ForgeEvent::RuntimeError { .. }))
+    });
+    let events = env.store.list_events(&env.chat.id, None).unwrap();
+    assert!(events.iter().any(|e| matches!(
+        e.event,
+        ForgeEvent::StepFinished {
+            status: StepStatus::Failed,
+            ..
+        }
+    )));
+    assert!(events.iter().any(
+        |e| matches!(&e.event, ForgeEvent::RuntimeError { message, .. } if message.contains("something broke"))
+    ));
+    // The status update follows the error event.
+    wait_status(&env, ChatStatus::Error);
+    env.send("try again");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while env.file("args.log").lines().count() < 2 {
+        assert!(Instant::now() < deadline, "no respawn");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The crash came before Claude Code started a session, so there is nothing
+    // to resume: the retry starts a fresh session instead of a dead --resume.
+    let second = env.file("args.log").lines().nth(1).unwrap().to_string();
+    assert!(second.contains("--session-id"), "{second}");
+    assert!(!second.contains("--resume"), "{second}");
+}
+
+#[test]
+fn stop_interrupts_and_the_turn_ends_stopped() {
+    let env = Env::new("hang", "simple_read.jsonl");
+    env.send("long task");
+    env.sink.wait_for("step start", |e| {
+        e.iter()
+            .any(|(_, x)| matches!(x.event, ForgeEvent::StepStarted { .. }))
+    });
+    env.sup.stop(&env.chat.id).unwrap();
+    env.sink.wait_for("stopped turn", |e| {
+        e.iter()
+            .any(|(_, x)| matches!(x.event, ForgeEvent::TurnFinished { stopped: true, .. }))
+    });
+    assert!(!env.sink.kinds().contains(&"runtimeError".to_string()));
+    wait_status(&env, ChatStatus::Idle);
+    env.sup.shutdown_all();
+}
+
+#[test]
+fn shutdown_all_leaves_no_child_running() {
+    let env = Env::new("hang", "simple_read.jsonl");
+    env.send("long task");
+    env.sink.wait_for("step start", |e| {
+        e.iter()
+            .any(|(_, x)| matches!(x.event, ForgeEvent::StepStarted { .. }))
+    });
+    let pids = env.sup.child_pids();
+    assert_eq!(pids.len(), 1);
+    env.sup.shutdown_all();
+    assert!(!alive(pids[0]), "child {} still alive", pids[0]);
+}
+
+#[test]
+fn idle_process_is_reaped_and_next_send_resumes() {
+    let env = Env::with_idle("replay", "simple_read.jsonl", Duration::from_millis(50));
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let pid = env.sup.child_pids()[0];
+    std::thread::sleep(Duration::from_millis(120));
+    env.sup.reap_idle();
+    assert!(env.sup.child_pids().is_empty());
+    assert!(!alive(pid));
+    env.send("again");
+    env.sink.wait_for("second turn", |e| turns(e) == 2);
+    let second = env.file("args.log").lines().nth(1).unwrap().to_string();
+    assert!(second.contains("--resume"), "{second}");
+}
+
+fn wait_status(env: &Env, status: ChatStatus) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while env.store.get_chat(&env.chat.id).unwrap().status != status {
+        assert!(Instant::now() < deadline, "status never became {status:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn alive(pid: u32) -> bool {
+    std::thread::sleep(Duration::from_millis(100));
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[allow(dead_code)]
+fn _unused(_: &Path) {}
+
+#[test]
+fn first_send_titles_a_new_chat_and_later_sends_do_not() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.send("Fix the login redirect\nand add a test");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    assert_eq!(
+        env.store.get_chat(&env.chat.id).unwrap().title,
+        "Fix the login redirect"
+    );
+    env.send("Something else entirely");
+    env.sink.wait_for("second turn", |e| turns(e) == 2);
+    assert_eq!(
+        env.store.get_chat(&env.chat.id).unwrap().title,
+        "Fix the login redirect"
+    );
+}
+
+fn find_turns(env: &Env) -> Vec<bool> {
+    env.sink
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(_, e)| match e.event {
+            ForgeEvent::TurnFinished { stopped, .. } => Some(stopped),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn queued_follow_up_keeps_the_chat_busy_after_the_first_result() {
+    let env = Env::with_idle(
+        "first-then-hang",
+        "simple_read.jsonl",
+        Duration::from_millis(0),
+    );
+    env.send("first");
+    env.send("second");
+    env.sink.wait_for("first turn", |e| turns(e) == 1);
+    std::thread::sleep(Duration::from_millis(100));
+    // Claude is now working on the follow-up.
+    assert_eq!(
+        env.store.get_chat(&env.chat.id).unwrap().status,
+        ChatStatus::Running
+    );
+    env.sup.reap_idle();
+    assert_eq!(env.sup.child_pids().len(), 1, "busy process was reaped");
+    env.sup.stop(&env.chat.id).unwrap();
+    env.sink.wait_for("stopped follow-up", |e| turns(e) == 2);
+    assert_eq!(find_turns(&env), vec![false, true]);
+    wait_status(&env, ChatStatus::Idle);
+    env.sup.shutdown_all();
+}
+
+#[test]
+fn missing_claude_records_the_message_and_an_inline_error() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    let sup = Supervisor::new(env.store.clone(), env.sink.clone()).with_path_env(String::new());
+    sup.send(&env.chat.id, "hello", vec![], SendOptions::default())
+        .unwrap();
+    let events = env.store.list_events(&env.chat.id, None).unwrap();
+    let kinds: Vec<_> = events
+        .iter()
+        .map(|e| {
+            serde_json::to_value(&e.event).unwrap()["type"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(kinds, vec!["userMessage", "runtimeError", "turnFinished"]);
+    assert_eq!(
+        env.store.get_chat(&env.chat.id).unwrap().status,
+        ChatStatus::Error
+    );
+}
+
+#[test]
+fn missing_primary_folder_is_reported_and_no_session_is_saved() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    std::fs::remove_dir_all(env.dir.path().join("ws")).unwrap();
+    env.send("hello");
+    let events = env.store.list_events(&env.chat.id, None).unwrap();
+    assert!(events.iter().any(
+        |e| matches!(&e.event, ForgeEvent::RuntimeError { message, .. } if message.contains("Folder missing"))
+    ));
+    assert!(matches!(events[0].event, ForgeEvent::UserMessage { .. }));
+    assert!(env
+        .store
+        .get_chat(&env.chat.id)
+        .unwrap()
+        .runtime_session_id
+        .is_none());
+    assert!(env.file("args.log").is_empty(), "claude should not start");
+}
+
+#[test]
+fn shutdown_kills_the_agents_children_too() {
+    let env = Env::new("hang", "simple_read.jsonl");
+    env.send("start a dev server");
+    env.sink.wait_for("step start", |e| {
+        e.iter()
+            .any(|(_, x)| matches!(x.event, ForgeEvent::StepStarted { .. }))
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while env.file("bg.pid").trim().is_empty() {
+        assert!(Instant::now() < deadline, "no background child");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let bg: u32 = env.file("bg.pid").trim().parse().unwrap();
+    assert!(alive(bg));
+    env.sup.shutdown_all();
+    assert!(!alive(bg), "background child {bg} survived");
+}
+
+#[test]
+fn close_chat_ends_an_idle_process_but_not_a_busy_one() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    wait_status(&env, ChatStatus::Idle);
+    assert!(env.sup.close_if_idle(&env.chat.id));
+    assert!(env.sup.child_pids().is_empty());
+
+    let busy = Env::new("hang", "simple_read.jsonl");
+    busy.send("long");
+    busy.sink.wait_for("step", |e| {
+        e.iter()
+            .any(|(_, x)| matches!(x.event, ForgeEvent::StepStarted { .. }))
+    });
+    assert!(!busy.sup.close_if_idle(&busy.chat.id));
+    assert_eq!(busy.sup.child_pids().len(), 1);
+    busy.sup.close_chat(&busy.chat.id);
+    assert!(busy.sup.child_pids().is_empty());
+}

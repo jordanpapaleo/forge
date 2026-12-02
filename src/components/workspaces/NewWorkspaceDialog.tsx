@@ -1,0 +1,157 @@
+// Create or edit a workspace: a name and one or more folders (W4.1). The full
+// first-run stepper (W2) reuses these fields later.
+import { Icon } from "@iconify/react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useState } from "react";
+import { reportError } from "../../store/toast";
+import { useUIStore } from "../../store/ui";
+import { useWorkspacesStore } from "../../store/workspaces";
+import { basename } from "../layout/LeftColumn";
+
+interface DraftFolder {
+  path: string;
+  readOnly: boolean;
+}
+
+export function NewWorkspaceDialog() {
+  const close = () => useUIStore.getState().closeWorkspaceDialog();
+  const editingId = useUIStore((s) => s.editingWorkspaceId);
+  const editing = useWorkspacesStore((s) => s.workspaces.find((w) => w.id === editingId));
+  const createWorkspace = useWorkspacesStore((s) => s.createWorkspace);
+  const updateWorkspace = useWorkspacesStore((s) => s.updateWorkspace);
+  const [name, setName] = useState(editing?.name ?? "");
+  const [folders, setFolders] = useState<DraftFolder[]>(
+    editing?.folders.map((f) => ({ path: f.path, readOnly: f.readOnly })) ?? [],
+  );
+  const [busy, setBusy] = useState(false);
+
+  async function addFolders() {
+    try {
+      const picked = await open({ directory: true, multiple: true, title: "Add folders" });
+      if (!picked) return;
+      const paths = Array.isArray(picked) ? picked : [picked];
+      setFolders((current) => [
+        ...current,
+        ...paths
+          .filter((p, i) => !current.some((f) => f.path === p) && paths.indexOf(p) === i)
+          .map((path) => ({ path, readOnly: false })),
+      ]);
+    } catch (e) {
+      reportError("Couldn't open the folder picker", e);
+    }
+  }
+
+  async function create() {
+    setBusy(true);
+    try {
+      const input = {
+        name: name.trim(),
+        folders: folders.map((f) => ({ path: f.path, readOnly: f.readOnly })),
+        modelOverride: editing?.modelOverride ?? null,
+        devCommand: editing?.devCommand ?? null,
+      };
+      if (editing) await updateWorkspace(editing.id, input);
+      else await createWorkspace(input);
+      close();
+    } catch (e) {
+      reportError(editing ? "Couldn't save the workspace" : "Couldn't create the workspace", e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canCreate = name.trim().length > 0 && folders.length > 0 && !busy;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-workspace-title"
+        className="flex w-[560px] max-w-full flex-col gap-4 rounded-xl border border-subtle bg-base-100 p-6 shadow-2xl"
+      >
+        <h2 id="new-workspace-title" className="text-base font-semibold">
+          {editing ? "Edit workspace" : "New workspace"}
+        </h2>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium">Name</span>
+          <input
+            className="input input-sm w-full"
+            value={name}
+            placeholder="reno-fitness-lab"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <div className="flex flex-col gap-2 text-sm">
+          <span className="font-medium">Folders</span>
+          {folders.length > 0 && (
+            <ul className="flex flex-col divide-y divide-base-300 rounded-lg border border-subtle">
+              {folders.map((f, i) => {
+                const label = basename(f.path);
+                return (
+                  <li key={f.path} className="flex items-center gap-3 px-3 py-2">
+                    <Icon
+                      icon="uil:folder"
+                      className="h-4 w-4 shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium">{label}</span>
+                        {i === 0 && <span className="badge badge-primary badge-xs">Primary</span>}
+                      </div>
+                      <div className="truncate text-[11px] text-muted">{f.path}</div>
+                    </div>
+                    <label className="flex items-center gap-1 text-[12px]">
+                      <input
+                        type="checkbox"
+                        className="checkbox checkbox-xs"
+                        aria-label={`Read-only: ${label}`}
+                        checked={f.readOnly}
+                        onChange={(e) =>
+                          setFolders((cur) =>
+                            cur.map((x) =>
+                              x.path === f.path ? { ...x, readOnly: e.target.checked } : x,
+                            ),
+                          )
+                        }
+                      />
+                      Read-only
+                    </label>
+                    <button
+                      type="button"
+                      className="workspace-toolbar-button h-6 w-6"
+                      aria-label={`Remove ${label}`}
+                      onClick={() => setFolders((cur) => cur.filter((x) => x.path !== f.path))}
+                    >
+                      <Icon icon="uil:times" className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <button type="button" className="btn btn-sm self-start" onClick={addFolders}>
+            <Icon icon="uil:folder-plus" className="h-4 w-4" aria-hidden="true" />
+            Add folder…
+          </button>
+          <p className="text-[12px] text-muted">
+            Agents can only read and write inside these folders.
+          </p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn btn-sm btn-ghost" onClick={close}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={!canCreate}
+            onClick={create}
+          >
+            {editing ? "Save" : "Create"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

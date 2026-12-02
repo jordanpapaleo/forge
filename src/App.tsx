@@ -1,0 +1,65 @@
+import { useEffect } from "react";
+import { ChatView } from "./components/chat/ChatView";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { AppShell } from "./components/layout/AppShell";
+import { SettingsModal } from "./components/settings/SettingsModal";
+import { ToastContainer } from "./components/ToastContainer";
+import { NewWorkspaceDialog } from "./components/workspaces/NewWorkspaceDialog";
+import { useShortcuts } from "./hooks/useShortcuts";
+import { listenToChats } from "./store/chat";
+import { useSettingsStore } from "./store/settings";
+import { useThemeStore } from "./store/theme";
+import { reportError } from "./store/toast";
+import { useUIStore } from "./store/ui";
+import { useWorkspacesStore } from "./store/workspaces";
+import { MainView } from "./views/MainView";
+
+/** Loads theme and workspaces, then opens the most recent chat. */
+async function boot() {
+  await listenToChats().catch((e) => reportError("Couldn't listen for agent events", e));
+  await useThemeStore
+    .getState()
+    .load()
+    .catch((e) => reportError("Couldn't load the theme", e));
+  await useSettingsStore
+    .getState()
+    .load()
+    .catch((e) => reportError("Couldn't load settings", e));
+  try {
+    await useWorkspacesStore.getState().load();
+  } catch (e) {
+    reportError("Couldn't load workspaces", e);
+    return;
+  }
+  const { workspaces, chatsByWorkspace, expanded } = useWorkspacesStore.getState();
+  const first = workspaces[0];
+  if (!first) return;
+  useWorkspacesStore.setState({ expanded: { ...expanded, [first.id]: true } });
+  const recent = chatsByWorkspace[first.id]?.[0];
+  useUIStore
+    .getState()
+    .navigate(
+      recent
+        ? { view: "chat", workspaceId: first.id, chatId: recent.id }
+        : { view: "workspace", workspaceId: first.id },
+    );
+}
+
+export default function App() {
+  useShortcuts();
+  const settingsOpen = useUIStore((s) => s.settingsOpen);
+  const workspaceDialog = useUIStore((s) => (s.newWorkspaceOpen ? "new" : s.editingWorkspaceId));
+  useEffect(() => {
+    boot();
+  }, []);
+  return (
+    <ErrorBoundary>
+      <AppShell>
+        <MainView chatView={(chatId) => <ChatView key={chatId} chatId={chatId} />} />
+      </AppShell>
+      {settingsOpen && <SettingsModal />}
+      {workspaceDialog && <NewWorkspaceDialog key={workspaceDialog} />}
+      <ToastContainer />
+    </ErrorBoundary>
+  );
+}

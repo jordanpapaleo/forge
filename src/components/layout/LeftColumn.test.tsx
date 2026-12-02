@@ -1,0 +1,78 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useUIStore } from "../../store/ui";
+import { useWorkspacesStore } from "../../store/workspaces";
+import { chat, workspace } from "../../test/fixtures";
+import { LeftColumn } from "./LeftColumn";
+
+beforeEach(() => {
+  useUIStore.getState().reset();
+  useWorkspacesStore.setState({ workspaces: [], chatsByWorkspace: {}, expanded: {} });
+});
+
+it("empty state shows the brand, actions and only + New workspace", async () => {
+  render(<LeftColumn />);
+  expect(screen.getByText("Forge")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /New chat/ })).toBeInTheDocument();
+  expect(screen.getByText("Workspaces")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "New workspace" }));
+  expect(useUIStore.getState().newWorkspaceOpen).toBe(true);
+});
+
+it("a workspace row expands to show folder chips and chats", async () => {
+  useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: { w1: [chat()] } });
+  render(<LeftColumn />);
+  const row = screen.getByRole("button", { name: /reno-fitness-lab.*2 folders/ });
+  expect(row).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(row);
+  expect(row).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("rfl-infra")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /OAuth consent screen/ })).toBeInTheDocument();
+});
+
+it("the active chat is marked current and clicking a chat navigates", async () => {
+  useWorkspacesStore.setState({
+    workspaces: [workspace()],
+    chatsByWorkspace: { w1: [chat(), chat({ id: "c2", title: "Second" })] },
+    expanded: { w1: true },
+  });
+  useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+  render(<LeftColumn />);
+  expect(screen.getByRole("button", { name: /OAuth consent screen/ })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await userEvent.click(screen.getByRole("button", { name: /Second/ }));
+  expect(useUIStore.getState().current()).toEqual({
+    view: "chat",
+    workspaceId: "w1",
+    chatId: "c2",
+  });
+});
+
+it("a running chat shows a spinner and a missing folder shows a warning", () => {
+  const w = workspace();
+  w.folders[1].exists = false;
+  useWorkspacesStore.setState({
+    workspaces: [w],
+    chatsByWorkspace: { w1: [chat({ status: "running" })] },
+    expanded: { w1: true },
+  });
+  render(<LeftColumn />);
+  const row = screen.getByRole("button", { name: /OAuth consent screen/ });
+  expect(within(row).getByLabelText("Agent running")).toBeInTheDocument();
+  expect(screen.getByTitle("Folder missing: /code/rfl-infra")).toBeInTheDocument();
+});
+
+it("the settings gear opens settings", async () => {
+  render(<LeftColumn />);
+  await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(useUIStore.getState().settingsOpen).toBe(true);
+});
+
+it("the footer is just the settings gear (account status lives in Settings › Models)", () => {
+  render(<LeftColumn />);
+  expect(screen.queryByText("Claude Code")).not.toBeInTheDocument();
+  expect(screen.queryByText("JP")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+});
