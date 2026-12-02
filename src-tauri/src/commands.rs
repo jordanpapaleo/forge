@@ -236,6 +236,13 @@ pub fn codex_status() -> forge_core::runtime::codex::status::CodexStatus {
     forge_core::runtime::codex::status::check(&forge_core::env::login_path())
 }
 
+/// Asks the AI gateway for its Claude models. Never errors: an unreachable
+/// gateway comes back as `reachable: false` with a message.
+#[tauri::command(async)]
+pub fn gateway_check(url: String) -> forge_core::gateway::GatewayStatus {
+    forge_core::gateway::check(&url, &forge_core::env::login_path())
+}
+
 /// Signs in with ChatGPT (`codex login` opens the browser), then re-checks.
 #[tauri::command(async)]
 pub fn codex_sign_in(

@@ -10,19 +10,27 @@ import { check } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 import {
   checkAndInstallUpdate,
+  checkForUpdates,
   compareVersions,
   downloadInstallAndRelaunch,
+  type UpdateCheckResult,
   type UpdateFlowResult,
 } from "../lib/check-for-updates";
 import { useUIStore } from "./ui";
 
+/** The last check or install. "update-available" waits for Install and Relaunch. */
+export type UpdatesResult = UpdateCheckResult | UpdateFlowResult;
+
 interface UpdatesState {
   version: string | null;
   checking: boolean;
-  result: UpdateFlowResult | null;
+  installing: boolean;
+  result: UpdatesResult | null;
   loadVersion: () => Promise<void>;
-  /** Compares with the latest GitHub release and installs a newer signed one. */
+  /** Compares with the latest GitHub release. Never installs. */
   check: () => Promise<void>;
+  /** Installs the newer signed release and relaunches (quits agents and terminals). */
+  install: () => Promise<void>;
   reset: () => void;
 }
 
@@ -35,11 +43,11 @@ async function installSignedRelease(available: { latest: string }) {
     await update.close();
     throw new Error(`the updater offered ${offered}, not v${available.latest}.`);
   }
-  // Forge has no unsaved editor state; quitting stops agents and terminals.
+  // Quitting stops agents and terminals; the user confirmed with Install and Relaunch.
   await downloadInstallAndRelaunch(update, async () => {}, relaunch);
 }
 
-const initial = { version: null, checking: false, result: null };
+const initial = { version: null, checking: false, installing: false, result: null };
 
 export const useUpdatesStore = create<UpdatesState>((set, get) => ({
   ...initial,
@@ -51,12 +59,21 @@ export const useUpdatesStore = create<UpdatesState>((set, get) => ({
     }
   },
   check: async () => {
-    if (get().checking) return;
+    if (get().checking || get().installing) return;
     set({ checking: true, result: null });
+    try {
+      set({ result: await checkForUpdates(getVersion) });
+    } finally {
+      set({ checking: false });
+    }
+  },
+  install: async () => {
+    if (get().checking || get().installing) return;
+    set({ installing: true });
     try {
       set({ result: await checkAndInstallUpdate(getVersion, installSignedRelease) });
     } finally {
-      set({ checking: false });
+      set({ installing: false });
     }
   },
   reset: () => set({ ...initial }),

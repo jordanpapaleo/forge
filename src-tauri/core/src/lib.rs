@@ -7,6 +7,7 @@ pub mod events;
 pub mod family_theme;
 pub mod files;
 pub mod folder_meta;
+pub mod gateway;
 pub mod git;
 pub mod github;
 pub mod pty;

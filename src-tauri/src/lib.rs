@@ -48,6 +48,7 @@ pub fn run() {
             commands::workspace_open_in_vscode,
             commands::claude_status,
             commands::codex_status,
+            commands::gateway_check,
             commands::chat_set_runtime,
             commands::codex_sign_in,
             commands::codex_sign_in_cancel,

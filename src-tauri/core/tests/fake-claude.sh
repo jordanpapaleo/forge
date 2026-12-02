@@ -6,6 +6,9 @@
 # interrupted. In hang modes it also starts a background child (like a dev
 # server) and writes its pid to $FAKE_BGPID.
 echo "$*" >> "$FAKE_ARGS"
+if [ -n "$FAKE_ENV" ]; then
+  echo "BASE=${ANTHROPIC_BASE_URL-unset} KEY=${ANTHROPIC_API_KEY-unset}" >> "$FAKE_ENV"
+fi
 n=0
 while IFS= read -r line; do
   case "$line" in

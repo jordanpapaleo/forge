@@ -18,6 +18,7 @@ const codexSignedIn = {
 beforeEach(() => {
   useCodexStore.setState({ status: null, signingIn: false });
   handle("codex_status", () => codexSignedIn);
+  handle("settings_get", () => null);
 });
 
 const base = {

@@ -47,8 +47,10 @@ fi
 
 echo "→ Signing credentials OK ($APPLE_SIGNING_IDENTITY)"
 
-# The in-app updater checks this minisign signature. Keep the private key in
-# sign.sh. It must match plugins.updater.pubkey in src-tauri/tauri.conf.json.
+# The in-app updater checks this minisign signature. The private key lives at
+# ~/.tauri/forge-updater.key (never in the repo); sign.sh may export its path as
+# TAURI_SIGNING_PRIVATE_KEY_PATH, plus TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# It must match plugins.updater.pubkey in src-tauri/tauri.conf.json.
 # Without the key (or with SKIP_UPDATER_SIGNING=1) the DMG ships without
 # Forge.app.tar.gz or latest.json, so the in-app updater will not see it.
 SKIP_UPDATER_SIGNING=${SKIP_UPDATER_SIGNING:-}
@@ -72,8 +74,25 @@ NEXT_VERSION=$(node -e '
   console.log(bump === "major" ? `${major + 1}.0.0` : bump === "minor" ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`);
 ' "$BUMP")
 
+if [[ "$(git branch --show-current)" != "main" ]]; then
+  echo "✗ Not on main — aborting. Releases are cut from main."
+  exit 1
+fi
+
+# The release commits take the whole index, so anything staged would ship.
+if ! git diff --cached --quiet; then
+  echo "✗ Staged changes would be swept into the release commit — aborting."
+  echo "  Commit or unstage them first (git restore --staged <file>)."
+  exit 1
+fi
+
+if git ls-remote --exit-code --tags origin "refs/tags/v$NEXT_VERSION" >/dev/null 2>&1; then
+  echo "✗ Tag v$NEXT_VERSION already exists on origin — that version was already released."
+  exit 1
+fi
 if git rev-parse -q --verify "refs/tags/v$NEXT_VERSION" >/dev/null; then
-  echo "✗ Tag v$NEXT_VERSION already exists — that version was already released."
+  echo "✗ Tag v$NEXT_VERSION exists here but not on origin: an earlier run stopped before pushing."
+  echo "  Nothing was published. See CONTRIBUTING.md § If a release fails (\"Push failed\")."
   exit 1
 fi
 

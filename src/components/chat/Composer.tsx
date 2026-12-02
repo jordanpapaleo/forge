@@ -5,10 +5,12 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { AgentMode } from "../../bindings/AgentMode";
 import type { Attachment } from "../../bindings/Attachment";
+import type { Connection } from "../../bindings/Connection";
 import type { SendOptions } from "../../bindings/SendOptions";
 import { api } from "../../lib/api";
 import { filterSlash, type SlashItem } from "../../lib/slash";
 import { useCodexStore } from "../../store/codex";
+import { useGatewayStore } from "../../store/gateway";
 import { reportError, useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { MenuButton, type MenuOption } from "../menu/MenuButton";
@@ -39,20 +41,40 @@ const MAX_SLASH = 8;
 
 type Runtime = "claude-code" | "codex";
 const SIGN_IN = "sign-in";
-const key = (runtime: string, model: string | null) => `${runtime}|${model ?? ""}`;
+const key = (runtime: string, model: string | null, connection: Connection = "subscription") =>
+  `${runtime}|${model ?? ""}|${connection}`;
 
 /** The model menu: Claude and OpenAI groups (only the chat's own once it has started). */
 function useModelOptions(runtime: Runtime, locked: boolean): MenuOption<string>[] {
   const codex = useCodexStore((s) => s.status);
   const load = useCodexStore((s) => s.load);
   const openSettings = useUIStore((s) => s.openSettings);
+  const gateway = useGatewayStore((s) => s.status);
+  const loadGateway = useGatewayStore((s) => s.load);
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (!useGatewayStore.getState().status) loadGateway();
+  }, [loadGateway]);
   const options: MenuOption<string>[] = [];
   if (!locked || runtime === "claude-code") {
     for (const m of MODELS) {
       options.push({ value: key("claude-code", m.id), label: m.label, group: "Claude" });
+    }
+    if (gateway?.reachable) {
+      options.push({
+        value: key("claude-code", null, "gateway"),
+        label: "Default model",
+        group: "Claude · Gateway",
+      });
+      for (const m of gateway.models) {
+        options.push({
+          value: key("claude-code", m.id, "gateway"),
+          label: m.displayName,
+          group: "Claude · Gateway",
+        });
+      }
     }
   }
   if ((!locked || runtime === "codex") && codex) {
@@ -102,19 +124,22 @@ export function Composer({
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
   const [mode, setMode] = useState<AgentMode>("agent");
-  const [choice, setChoice] = useState<{ runtime: Runtime; model: string | null }>({
-    runtime,
-    model: null,
-  });
+  const [choice, setChoice] = useState<{
+    runtime: Runtime;
+    model: string | null;
+    connection: Connection;
+  }>({ runtime, model: null, connection: "subscription" });
   // The chat's family changed elsewhere (loaded, or switched): its default model.
   useEffect(() => {
-    setChoice((c) => (c.runtime === runtime ? c : { runtime, model: null }));
+    setChoice((c) =>
+      c.runtime === runtime ? c : { runtime, model: null, connection: "subscription" },
+    );
   }, [runtime]);
   const model = choice.model;
   const modelOptions = useModelOptions(runtime, locked);
   function pickModel(value: string) {
-    const [r, m] = value.split("|") as [Runtime, string];
-    setChoice({ runtime: r, model: m || null });
+    const [r, m, c] = value.split("|") as [Runtime, string, Connection | undefined];
+    setChoice({ runtime: r, model: m || null, connection: c ?? "subscription" });
     if (r !== runtime) onRuntimeChange?.(r);
   }
   const [slashIndex, setSlashIndex] = useState(0);
@@ -169,7 +194,7 @@ export function Composer({
   function send() {
     if (!canSend || sending.current) return;
     sending.current = true;
-    onSend(text.trim(), images, { model, mode });
+    onSend(text.trim(), images, { model, mode, connection: choice.connection });
     setText("");
     setImages([]);
     count.current = 0;
@@ -312,7 +337,7 @@ export function Composer({
         {contextPercent !== null && <span className="text-muted">{contextPercent}% context</span>}
         <MenuButton
           label="Model"
-          value={key(choice.runtime, choice.model)}
+          value={key(choice.runtime, choice.model, choice.connection)}
           options={modelOptions}
           onChange={pickModel}
         />

@@ -78,7 +78,11 @@ async function sendToAgent(chatId: string | null, text: string) {
     return;
   }
   try {
-    await useChatStore.getState().send(chatId, text, [], { model: null, mode: "agent" });
+    await useChatStore.getState().send(chatId, text, [], {
+      model: null,
+      mode: "agent",
+      connection: "subscription",
+    });
   } catch (e) {
     reportError("Couldn't send to the agent", e);
   }

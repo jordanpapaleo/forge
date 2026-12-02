@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import type { UpdateFlowResult } from "../../lib/check-for-updates";
-import { useUpdatesStore } from "../../store/updates";
+import { type UpdatesResult, useUpdatesStore } from "../../store/updates";
 
-function resultText(result: UpdateFlowResult): string {
+function resultText(result: UpdatesResult): string {
   if (result.status === "up-to-date") return `You're up to date (v${result.current}).`;
+  if (result.status === "update-available")
+    return `Forge v${result.latest} is available. Installing quits running agents and terminals.`;
   if (result.status === "installed") return `Forge v${result.latest} is installed. Relaunching…`;
   return result.message;
 }
@@ -11,6 +12,7 @@ function resultText(result: UpdateFlowResult): string {
 export function GeneralTab() {
   const version = useUpdatesStore((s) => s.version);
   const checking = useUpdatesStore((s) => s.checking);
+  const installing = useUpdatesStore((s) => s.installing);
   const result = useUpdatesStore((s) => s.result);
   useEffect(() => {
     void useUpdatesStore.getState().loadVersion();
@@ -22,7 +24,7 @@ export function GeneralTab() {
         <button
           type="button"
           className="btn btn-sm"
-          disabled={checking}
+          disabled={checking || installing}
           onClick={() => void useUpdatesStore.getState().check()}
         >
           {checking ? "Checking…" : "Check for Updates"}
@@ -36,6 +38,16 @@ export function GeneralTab() {
         ) : (
           <p className="text-muted">{resultText(result)}</p>
         ))}
+      {result?.status === "update-available" && (
+        <button
+          type="button"
+          className="btn btn-sm btn-primary self-start"
+          disabled={installing}
+          onClick={() => void useUpdatesStore.getState().install()}
+        >
+          {installing ? `Downloading Forge v${result.latest}…` : "Install and Relaunch"}
+        </button>
+      )}
     </div>
   );
 }

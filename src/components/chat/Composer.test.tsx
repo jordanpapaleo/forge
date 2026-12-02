@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCodexStore } from "../../store/codex";
+import { useGatewayStore } from "../../store/gateway";
 import { useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { handle } from "../../test/backend";
@@ -32,6 +33,8 @@ const codex = {
 
 beforeEach(() => {
   useCodexStore.setState({ status: codex, signingIn: false });
+  useGatewayStore.setState({ url: null, status: null });
+  handle("settings_get", () => null);
   handle("attachment_save", ({ mediaType }) => ({
     path: `/data/attachments/C1/${Math.random()}.png`,
     mediaType,
@@ -49,7 +52,11 @@ it("Enter sends; Shift+Enter makes a new line", async () => {
   await userEvent.type(box, "one{Shift>}{Enter}{/Shift}two");
   expect(box).toHaveValue("one\ntwo");
   await userEvent.type(box, "{Enter}");
-  expect(onSend).toHaveBeenCalledWith("one\ntwo", [], { model: null, mode: "agent" });
+  expect(onSend).toHaveBeenCalledWith("one\ntwo", [], {
+    model: null,
+    mode: "agent",
+    connection: "subscription",
+  });
   expect(box).toHaveValue("");
 });
 
@@ -76,7 +83,11 @@ it("mode and model pickers pass their values", async () => {
   await userEvent.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5.5" }));
   expect(screen.getByRole("button", { name: "Model: Claude Sonnet 5.5" })).toBeInTheDocument();
   await userEvent.type(box, "go{Enter}");
-  expect(onSend).toHaveBeenCalledWith("go", [], { model: "claude-sonnet-5-5", mode: "plan" });
+  expect(onSend).toHaveBeenCalledWith("go", [], {
+    model: "claude-sonnet-5-5",
+    mode: "plan",
+    connection: "subscription",
+  });
 });
 
 it("shows the context meter", () => {
@@ -97,6 +108,7 @@ it("pasting an image adds a removable thumbnail and allows sending with no text"
   expect(onSend).toHaveBeenCalledWith("", [expect.objectContaining({ mediaType: "image/png" })], {
     model: null,
     mode: "agent",
+    connection: "subscription",
   });
   expect(screen.queryByRole("button", { name: "Remove image 1" })).not.toBeInTheDocument();
 });
@@ -198,7 +210,11 @@ describe("slash menu", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     await userEvent.keyboard("{Enter}");
-    expect(onSend).toHaveBeenCalledWith("/compact", [], { model: null, mode: "agent" });
+    expect(onSend).toHaveBeenCalledWith("/compact", [], {
+      model: null,
+      mode: "agent",
+      connection: "subscription",
+    });
   });
 
   it("clicking an option picks it", async () => {
@@ -238,7 +254,11 @@ describe("model families", () => {
     await userEvent.click(screen.getByRole("menuitemradio", { name: "GPT-6.2-Astra" }));
     expect(onRuntimeChange).toHaveBeenCalledWith("codex");
     await userEvent.type(box, "go{Enter}");
-    expect(onSend).toHaveBeenCalledWith("go", [], { model: "gpt-6.2-astra", mode: "agent" });
+    expect(onSend).toHaveBeenCalledWith("go", [], {
+      model: "gpt-6.2-astra",
+      mode: "agent",
+      connection: "subscription",
+    });
   });
 
   it("a chat that has started only offers its own family's models", async () => {
@@ -259,5 +279,58 @@ describe("model families", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Sign in with ChatGPT…" }));
     expect(useUIStore.getState().settingsOpen).toBe(true);
     expect(useUIStore.getState().settingsTab).toBe("models");
+  });
+});
+
+describe("gateway connection", () => {
+  const gateway = {
+    reachable: true,
+    models: [
+      { id: "claude-opus-5-5", displayName: "Claude Opus 5.5" },
+      { id: "claude-sonnet-5-5", displayName: "Claude Sonnet 5.5" },
+    ],
+    error: null,
+  };
+
+  it("offers no gateway group until the gateway is reachable", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    expect(
+      within(screen.getByRole("menu")).queryByText("Claude · Gateway"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lists the gateway's models under Claude · Gateway", async () => {
+    useGatewayStore.setState({ url: "https://gw.example.com", status: gateway });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Claude · Gateway")).toBeInTheDocument();
+    expect(within(menu).getAllByRole("menuitemradio", { name: "Claude Opus 5.5" })).toHaveLength(2);
+  });
+
+  it("choosing a gateway model sends it with the gateway connection", async () => {
+    useGatewayStore.setState({ url: "https://gw.example.com", status: gateway });
+    const { onSend, box } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    const opus = within(screen.getByRole("menu")).getAllByRole("menuitemradio", {
+      name: "Claude Opus 5.5",
+    });
+    await userEvent.click(opus[1]); // the second one is the gateway's
+    await userEvent.type(box, "go{Enter}");
+    expect(onSend).toHaveBeenCalledWith("go", [], {
+      model: "claude-opus-5-5",
+      mode: "agent",
+      connection: "gateway",
+    });
+  });
+
+  it("OpenAI chats get no gateway group", async () => {
+    useGatewayStore.setState({ url: "https://gw.example.com", status: gateway });
+    setup({ runtime: "codex", locked: true });
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default (GPT-6.2-Sol)" }));
+    expect(
+      within(screen.getByRole("menu")).queryByText("Claude · Gateway"),
+    ).not.toBeInTheDocument();
   });
 });

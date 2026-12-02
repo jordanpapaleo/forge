@@ -50,7 +50,7 @@ it("opens a read-only review chat on the other model family", async () => {
     `Review: ${chat().title}`,
   );
   const send = backend.calls.find((c) => c.cmd === "chat_send")?.args;
-  expect(send?.options).toEqual({ model: null, mode: "ask" });
+  expect(send?.options).toEqual({ model: null, mode: "ask", connection: "subscription" });
   expect(send?.text).toBe(
     REVIEW_PROMPT.replaceAll("<base>", "main")
       .replace("<intent>", "Fix the login bug")

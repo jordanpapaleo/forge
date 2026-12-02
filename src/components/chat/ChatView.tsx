@@ -36,7 +36,11 @@ export function ChatView({ chatId }: { chatId: string }) {
   const turns = chat?.turns ?? EMPTY;
   const running = turns.find((t) => t.status === "running");
   const endRef = useRef<HTMLDivElement>(null);
-  const lastOptions = useRef<SendOptions>({ model: null, mode: "agent" });
+  const lastOptions = useRef<SendOptions>({
+    model: null,
+    mode: "agent",
+    connection: "subscription",
+  });
 
   useEffect(() => {
     open(chatId).catch((e) => reportError("Couldn't load the chat", e));

@@ -7,6 +7,7 @@ import { useCodexStore } from "../../store/codex";
 import { type Runtime, useSettingsStore } from "../../store/settings";
 import { reportError } from "../../store/toast";
 import { MenuButton } from "../menu/MenuButton";
+import { GatewayCard } from "./GatewayCard";
 
 function plural(plan: string) {
   return `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
@@ -191,6 +192,7 @@ export function ModelsTab() {
         </p>
       </section>
       <CodexCard />
+      <GatewayCard />
       <div className="flex items-center gap-2">
         <span>Default for new chats</span>
         <MenuButton<Runtime>

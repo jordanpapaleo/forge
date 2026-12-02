@@ -12,6 +12,7 @@ import type { CommitResult } from "../bindings/CommitResult";
 import type { Entry } from "../bindings/Entry";
 import type { FileDiff } from "../bindings/FileDiff";
 import type { FolderChangesView } from "../bindings/FolderChangesView";
+import type { GatewayStatus } from "../bindings/GatewayStatus";
 import type { GhStatus } from "../bindings/GhStatus";
 import type { NewFolder } from "../bindings/NewFolder";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
@@ -75,6 +76,7 @@ export const api = {
   codexSignInCancel: () => invoke<null>("codex_sign_in_cancel"),
   codexSignInUrl: () => invoke<string | null>("codex_sign_in_url"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
+  gatewayCheck: (url: string) => invoke<GatewayStatus>("gateway_check", { url }),
   /** A GitHub release document for Check for Updates (status + body; the backend follows redirects). */
   fetchUpdateDocument: (url: string) =>
     invoke<{ status: number; body: string }>("fetch_update_document", { url }),

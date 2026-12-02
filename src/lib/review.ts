@@ -73,7 +73,11 @@ export async function startReview(opts: {
     const prompt = REVIEW_PROMPT.replaceAll("<base>", base)
       .replace("<intent>", intent)
       .replace("<path>", path);
-    await api.chatSend(chat.id, prompt, [], { model: null, mode: "ask" });
+    await api.chatSend(chat.id, prompt, [], {
+      model: null,
+      mode: "ask",
+      connection: "subscription",
+    });
     return chat.id;
   } catch (e) {
     reportError("Couldn't start the review", e);

@@ -46,7 +46,8 @@ What it does:
    un-notarized release.
 2. Checks for the updater signing key (`TAURI_SIGNING_PRIVATE_KEY` or
    `TAURI_SIGNING_PRIVATE_KEY_PATH`). Without one, the release ships without
-   `Forge.app.tar.gz` and `latest.json`, so the in-app updater won't see it.
+   `Forge.app.tar.gz` and `latest.json`, so the in-app updater won't see it
+   (Check for Updates then reports "GitHub returned 404" for that release).
 3. Checks that `gh` is installed and signed in, and that the tag doesn't exist.
 4. Bumps `package.json`, `tauri.conf.json` and `Cargo.toml`, prepends the
    commit log since the last tag to `CHANGELOG.md`, and commits
@@ -69,5 +70,12 @@ the updater private key outside the repo (`~/.tauri/forge-updater.key`).
 - **Build or notarization fails** after the `chore: release` commit: run
   `git reset HEAD~1`, then `git checkout -- package.json package-lock.json CHANGELOG.md src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock`,
   and rerun. Rerunning without that bumps the version twice.
+- **Push failed** (e.g. `main` moved on GitHub): the two release commits and
+  the tag exist only on this machine, and nothing was published. A rerun stops
+  with "exists here but not on origin". If `main` didn't move, fix the cause and
+  finish by hand: `git push && git push origin vX.Y.Z`, then the
+  `gh release create` line below. Otherwise undo and rerun: `git tag -d vX.Y.Z`,
+  `git reset HEAD~2`, `git checkout -- <the files above> Casks/forge.rb`,
+  `git pull`, and run the release again.
 - **Fails after the tag is pushed:** finish by hand with
   `gh release create vX.Y.Z --latest --title "Forge vX.Y.Z" --notes-file <changelog entry> releases/vX.Y.Z/Forge_aarch64.dmg`.

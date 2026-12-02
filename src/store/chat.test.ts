@@ -54,10 +54,11 @@ it("records the session info from sessionStarted", async () => {
 
 it("send passes text, attachments and options", async () => {
   handle("chat_send", () => null);
-  await useChatStore.getState().send("c1", "go", [], { model: null, mode: "agent" });
+  const options = { model: null, mode: "agent", connection: "subscription" } as const;
+  await useChatStore.getState().send("c1", "go", [], options);
   expect(backend.calls).toContainEqual({
     cmd: "chat_send",
-    args: { chatId: "c1", text: "go", attachments: [], options: { model: null, mode: "agent" } },
+    args: { chatId: "c1", text: "go", attachments: [], options },
   });
 });
 

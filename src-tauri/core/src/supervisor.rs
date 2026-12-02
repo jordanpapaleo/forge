@@ -25,6 +25,7 @@ use ts_rs::TS;
 
 use crate::env;
 use crate::events::{Attachment, ForgeEvent};
+use crate::gateway::{self, Connection};
 use crate::runtime::claude::driver::ClaudeDriver;
 use crate::runtime::claude::launch::{self, AgentMode, LaunchSpec, SessionMode};
 use crate::runtime::codex::driver::CodexDriver;
@@ -50,6 +51,10 @@ pub trait Sink: Send + Sync {
 pub struct SendOptions {
     pub model: Option<String>,
     pub mode: AgentMode,
+    /// Where the model runs: the user's Claude login, or the AI gateway.
+    /// Only Claude Code chats use it; Codex has its own sign-in.
+    #[serde(default)]
+    pub connection: Connection,
 }
 
 struct Proc {
@@ -496,10 +501,23 @@ impl Supervisor {
                 cmd.args(launch::claude_args(&spec));
                 (cmd, Box::new(ClaudeDriver::new()), "Claude Code")
             };
+        // The gateway's variables go to `claude` only, after the base env so
+        // they win.
+        let connection_env = if chat.runtime == "codex"
+            || opts.connection == Connection::Subscription
+        {
+            Vec::new()
+        } else {
+            let url = gateway::saved_url(&inner.store).ok_or(
+                "The AI gateway isn't set up. Add it in Settings › Models, or pick a model under Claude.",
+            )?;
+            gateway::connection_env(opts.connection, &url)
+        };
         let mut child = command
             .current_dir(&primary)
             .env("PATH", &path_env)
             .envs(inner.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .envs(connection_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
