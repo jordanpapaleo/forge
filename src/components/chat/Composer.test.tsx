@@ -90,9 +90,21 @@ it("mode and model pickers pass their values", async () => {
   });
 });
 
-it("shows the context meter", () => {
-  setup();
-  expect(screen.getByText("38% context")).toBeInTheDocument();
+it("shows the context meter, which opens Usage", async () => {
+  const onContextClick = vi.fn();
+  setup({ onContextClick });
+  await userEvent.click(screen.getByRole("button", { name: "38% context — show usage" }));
+  expect(onContextClick).toHaveBeenCalled();
+});
+
+it("shows the branch under the chat box", () => {
+  setup({ branch: "feat/oauth" });
+  expect(screen.getByLabelText("Branch")).toHaveTextContent("feat/oauth");
+});
+
+it("shows no branch line outside a git repo", () => {
+  setup({ branch: null });
+  expect(screen.queryByLabelText("Branch")).not.toBeInTheDocument();
 });
 
 it("pasting an image adds a removable thumbnail and allows sending with no text", async () => {

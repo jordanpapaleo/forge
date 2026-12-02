@@ -7,10 +7,12 @@ import type { SendOptions } from "../../bindings/SendOptions";
 import { api } from "../../lib/api";
 import { useChoiceFor } from "../../lib/choose";
 import { toSendOptions } from "../../lib/models";
+import { useScopedQuery } from "../../lib/scoped-query";
 import { slashItems } from "../../lib/slash";
 import type { Turn } from "../../lib/turns";
 import { contextPercent, summarizeUsage } from "../../lib/usage";
 import { useChatStore } from "../../store/chat";
+import { openPanel } from "../../store/panel";
 import { reportError } from "../../store/toast";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { AgentTurn } from "./AgentTurn";
@@ -78,6 +80,15 @@ export function ChatView({ chatId }: { chatId: string }) {
 
   // The model to start on: the chat's last one, else the workspace's or app's default.
   const initialChoice = useChoiceFor(record, record?.workspaceId);
+  // The primary folder's branch, kept fresh with the workspace.
+  const primaryFolderId = useWorkspacesStore(
+    (s) => s.workspaces.find((w) => w.id === record?.workspaceId)?.folders[0]?.id ?? null,
+  );
+  const branchInfo = useScopedQuery(
+    `branch:${primaryFolderId}`,
+    primaryFolderId ? (record?.workspaceId ?? null) : null,
+    () => api.gitBranchInfo(primaryFolderId ?? ""),
+  );
 
   function doSend(text: string, attachments: Attachment[], options: SendOptions) {
     lastOptions.current = options;
@@ -165,6 +176,8 @@ export function ChatView({ chatId }: { chatId: string }) {
           runtime={record?.runtime === "codex" ? "codex" : "claude-code"}
           locked={turns.length > 0 || Boolean(record?.runtimeSessionId)}
           initialChoice={initialChoice}
+          branch={branchInfo.data?.branch ?? null}
+          onContextClick={() => openPanel("usage")}
           onRuntimeChange={switchRuntime}
         />
       </div>

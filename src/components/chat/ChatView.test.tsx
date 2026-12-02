@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useChatStore } from "../../store/chat";
 import { useCodexStore } from "../../store/codex";
+import { usePanelStore } from "../../store/panel";
+import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { backend, handle } from "../../test/backend";
-import { chat as chatFixture } from "../../test/fixtures";
+import { chat as chatFixture, workspace as workspaceFixture } from "../../test/fixtures";
 import { ChatView } from "./ChatView";
 
 beforeEach(() => {
@@ -169,5 +171,57 @@ describe("the chat's model", () => {
       expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].runtime).toBe("codex"),
     );
     expect(screen.getByRole("button", { name: "Model: GPT-6.2-Astra" })).toBeInTheDocument();
+  });
+});
+
+describe("under the chat box", () => {
+  beforeEach(() => {
+    useWorkspacesStore.setState({
+      workspaces: [workspaceFixture()],
+      chatsByWorkspace: { w1: [chatFixture({ id: "c1" })] },
+    });
+    useUIStore.getState().reset();
+    useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+    handle("git_branch_info", () => ({
+      branch: "feat/oauth",
+      base: "main",
+      ahead: 0,
+      hasUpstream: true,
+    }));
+  });
+
+  it("shows the primary folder's branch", async () => {
+    render(<ChatView chatId="c1" />);
+    expect(await screen.findByLabelText("Branch")).toHaveTextContent("feat/oauth");
+    expect(backend.calls.find((c) => c.cmd === "git_branch_info")?.args).toEqual({
+      folderId: workspaceFixture().folders[0].id,
+    });
+  });
+
+  it("the context meter opens the Usage tab", async () => {
+    usePanelStore.getState().setTab("w1", "terminal");
+    render(<ChatView chatId="c1" />);
+    await screen.findByText("What should we work on?");
+    act(() => {
+      useChatStore.getState().receive("c1", userMsg("go", 1));
+      useChatStore.getState().receive("c1", {
+        seq: 2,
+        at: "",
+        event: {
+          type: "turnFinished",
+          inputTokens: 1,
+          outputTokens: 1,
+          contextWindow: 10,
+          costUsd: 0,
+          stopped: false,
+          requestInputTokens: 5,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      });
+    });
+    await userEvent.click(screen.getByRole("button", { name: /context — show usage/ }));
+    expect(usePanelStore.getState().byWorkspace.w1.tab).toBe("usage");
+    expect(usePanelStore.getState().byWorkspace.w1.open).toBe(true);
   });
 });
