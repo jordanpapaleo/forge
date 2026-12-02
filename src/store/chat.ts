@@ -18,6 +18,7 @@ export interface SessionInfo {
   skills: string[];
   mcpServers: { name: string; status: string }[];
   runtimeVersion: string;
+  slashCommands: string[];
 }
 
 interface ChatState {
@@ -66,6 +67,7 @@ function withSession(state: ChatState, stored: StoredEvent): ChatState {
       skills: e.skills,
       mcpServers: e.mcpServers,
       runtimeVersion: e.runtimeVersion,
+      slashCommands: e.slashCommands ?? [],
     },
   };
 }

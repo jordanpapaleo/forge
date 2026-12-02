@@ -35,6 +35,7 @@ beforeEach(() => {
           skills: ["helm-notes", "judgement"],
           mcpServers: [{ name: "helm", status: "connected" }],
           runtimeVersion: "2.1.328",
+          slashCommands: [],
         },
       },
     },

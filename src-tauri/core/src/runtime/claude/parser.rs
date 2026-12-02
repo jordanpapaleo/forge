@@ -298,6 +298,7 @@ fn session_started(v: &Value) -> ForgeEvent {
             .collect(),
         tools: strings("tools"),
         runtime_version: v["claude_code_version"].as_str().unwrap_or("").to_string(),
+        slash_commands: strings("slash_commands"),
     }
 }
 

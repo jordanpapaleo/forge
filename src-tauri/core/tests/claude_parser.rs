@@ -325,3 +325,21 @@ fn old_turn_finished_without_usage_fields_deserializes() {
         }
     ));
 }
+
+#[test]
+fn session_started_keeps_the_slash_commands() {
+    let events = parse("simple_read.jsonl");
+    let ForgeEvent::SessionStarted { slash_commands, .. } = &events[0] else {
+        panic!("first event was {:?}", events[0]);
+    };
+    assert!(!slash_commands.is_empty());
+}
+
+#[test]
+fn old_session_started_without_slash_commands_deserializes() {
+    let old = r#"{"type":"sessionStarted","runtimeSessionId":"s","model":"m","skills":[],"mcpServers":[],"tools":[],"runtimeVersion":"1"}"#;
+    let e: ForgeEvent = serde_json::from_str(old).unwrap();
+    assert!(
+        matches!(e, ForgeEvent::SessionStarted { ref slash_commands, .. } if slash_commands.is_empty())
+    );
+}

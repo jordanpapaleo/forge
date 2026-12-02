@@ -91,6 +91,7 @@ it("shows the session's model and skill count", async () => {
         mcpServers: [{ name: "helm", status: "connected" }],
         tools: [],
         runtimeVersion: "2.1.328",
+        slashCommands: [],
       },
     }),
   );

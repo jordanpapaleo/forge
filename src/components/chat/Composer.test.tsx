@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useToastStore } from "../../store/toast";
 import { handle } from "../../test/backend";
@@ -134,4 +134,72 @@ it("picker menus have a solid background and mark the current choice", async () 
     "aria-checked",
     "true",
   );
+});
+
+describe("slash menu", () => {
+  const slash = [
+    { name: "compact", kind: "command" as const },
+    { name: "code-review", kind: "command" as const },
+    { name: "helm-notes", kind: "skill" as const },
+  ];
+  function setupSlash() {
+    const onSend = vi.fn();
+    render(<Composer chatId="C1" contextPercent={null} onSend={onSend} slashItems={slash} />);
+    return { onSend, box: screen.getByRole("textbox", { name: "Message the agent" }) };
+  }
+
+  it("typing / at the start lists commands and skills", async () => {
+    const { box } = setupSlash();
+    await userEvent.type(box, "/");
+    const list = screen.getByRole("listbox", { name: "Commands" });
+    expect(
+      within(list)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["/compactcommand", "/code-reviewcommand", "/helm-notesskill"]);
+  });
+
+  it("typing narrows the list; Enter picks instead of sending", async () => {
+    const { box, onSend } = setupSlash();
+    await userEvent.type(box, "/cod");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("{Enter}");
+    expect(box).toHaveValue("/code-review ");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("arrow keys move the selection and Tab picks", async () => {
+    const { box } = setupSlash();
+    await userEvent.type(box, "/");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    expect(screen.getAllByRole("option")[2]).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{Tab}");
+    expect(box).toHaveValue("/helm-notes ");
+  });
+
+  it("Escape closes the menu and Enter then sends", async () => {
+    const { box, onSend } = setupSlash();
+    await userEvent.type(box, "/compact");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    expect(onSend).toHaveBeenCalledWith("/compact", [], { model: null, mode: "agent" });
+  });
+
+  it("clicking an option picks it", async () => {
+    const { box } = setupSlash();
+    await userEvent.type(box, "/");
+    await userEvent.click(screen.getByRole("option", { name: /helm-notes/ }));
+    expect(box).toHaveValue("/helm-notes ");
+  });
+
+  it("no menu for a / that isn't at the start, or after a space", async () => {
+    const { box } = setupSlash();
+    await userEvent.type(box, "see /tmp");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.clear(box);
+    await userEvent.type(box, "/compact now");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
 });

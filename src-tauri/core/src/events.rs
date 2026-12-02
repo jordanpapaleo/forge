@@ -56,6 +56,10 @@ pub enum ForgeEvent {
         mcp_servers: Vec<McpServer>,
         tools: Vec<String>,
         runtime_version: String,
+        /// Commands the session accepts after `/` (built-ins, the user's
+        /// commands, skills).
+        #[serde(default)]
+        slash_commands: Vec<String>,
     },
     UserMessage {
         text: String,
@@ -142,6 +146,7 @@ mod tests {
                 }],
                 tools: vec!["Read".into()],
                 runtime_version: "2.1.328".into(),
+                slash_commands: vec!["compact".into()],
             },
             ForgeEvent::UserMessage {
                 text: "hi".into(),

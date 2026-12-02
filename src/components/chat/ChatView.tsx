@@ -1,8 +1,11 @@
 // A chat: session line, turns, running bar, composer. Renders only from the
 // chat store (ForgeEvents).
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { AgentsConfig } from "../../bindings/AgentsConfig";
 import type { Attachment } from "../../bindings/Attachment";
 import type { SendOptions } from "../../bindings/SendOptions";
+import { api } from "../../lib/api";
+import { slashItems } from "../../lib/slash";
 import type { Turn } from "../../lib/turns";
 import { contextPercent, summarizeUsage } from "../../lib/usage";
 import { useChatStore } from "../../store/chat";
@@ -69,6 +72,16 @@ export function ChatView({ chatId }: { chatId: string }) {
   const summary = summarizeUsage(turns);
   const contextPct = summary?.contextWindow ? contextPercent(summary) : null;
   const session = chat?.session;
+  // Before the session reports its commands, offer the user's ~/.agents ones.
+  const [agents, setAgents] = useState<AgentsConfig | null>(null);
+  useEffect(() => {
+    if (session) return;
+    api
+      .agentsConfig()
+      .then(setAgents)
+      .catch(() => {});
+  }, [session]);
+  const slash = useMemo(() => slashItems(session, agents), [session, agents]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -112,7 +125,7 @@ export function ChatView({ chatId }: { chatId: string }) {
             </button>
           </div>
         )}
-        <Composer chatId={chatId} contextPercent={contextPct} onSend={doSend} />
+        <Composer chatId={chatId} contextPercent={contextPct} onSend={doSend} slashItems={slash} />
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import type { AgentMode } from "../../bindings/AgentMode";
 import type { Attachment } from "../../bindings/Attachment";
 import type { SendOptions } from "../../bindings/SendOptions";
 import { api } from "../../lib/api";
+import { filterSlash, type SlashItem } from "../../lib/slash";
 import { reportError, useToastStore } from "../../store/toast";
 import { MenuButton } from "../menu/MenuButton";
 
@@ -32,19 +33,41 @@ function warn(message: string) {
   useToastStore.getState().showToast(message, "error");
 }
 
+const MAX_SLASH = 8;
+
 export function Composer({
   chatId,
   contextPercent,
   onSend,
+  slashItems = [],
 }: {
   chatId: string;
   contextPercent: number | null;
   onSend: (text: string, attachments: Attachment[], options: SendOptions) => void;
+  /** What the `/` menu offers. */
+  slashItems?: SlashItem[];
 }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
   const [mode, setMode] = useState<AgentMode>("agent");
   const [model, setModel] = useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashClosed, setSlashClosed] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // `/name` being typed at the very start, before any space.
+  const slashQuery = /^\/(\S*)$/.exec(text)?.[1];
+  const slashMatches =
+    slashQuery === undefined || slashClosed
+      ? []
+      : filterSlash(slashItems, slashQuery).slice(0, MAX_SLASH);
+  const slashOpen = slashMatches.length > 0;
+
+  function pickSlash(item: SlashItem) {
+    setText(`/${item.name} `);
+    setSlashIndex(0);
+    box.current?.focus();
+  }
+
   const count = useRef(0);
   const sending = useRef(false);
   count.current = images.length;
@@ -120,6 +143,32 @@ export function Composer({
           ))}
         </div>
       )}
+      {slashOpen && (
+        <div
+          id="slash-menu"
+          role="listbox"
+          aria-label="Commands"
+          className="flex max-h-64 flex-col overflow-y-auto rounded-lg border border-subtle bg-base-200 py-1 text-[13px]"
+        >
+          {slashMatches.map((item, i) => (
+            <div
+              key={item.name}
+              role="option"
+              aria-selected={i === slashIndex}
+              tabIndex={-1}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pickSlash(item);
+              }}
+              onKeyDown={() => {}}
+              className={`flex cursor-pointer items-center justify-between px-3 py-1 ${i === slashIndex ? "bg-base-300" : ""}`}
+            >
+              <span className="font-mono">/{item.name}</span>
+              <span className="text-[11px] text-muted">{item.kind}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <label className="flex flex-col">
         <span className="sr-only">Message the agent</span>
         <textarea
@@ -128,7 +177,13 @@ export function Composer({
           placeholder="Send a follow-up — @ to add files, folders or Helm notes"
           className="min-h-[3rem] resize-none bg-transparent px-2 py-1 outline-none"
           style={{ fontSize: "var(--chat-font-size, 14px)" }}
-          onChange={(e) => setText(e.target.value)}
+          ref={box}
+          aria-controls={slashOpen ? "slash-menu" : undefined}
+          onChange={(e) => {
+            setText(e.target.value);
+            setSlashClosed(false);
+            setSlashIndex(0);
+          }}
           onPaste={(e) => {
             const files = Array.from(e.clipboardData?.items ?? [])
               .filter((it) => it.kind === "file")
@@ -140,6 +195,25 @@ export function Composer({
             }
           }}
           onKeyDown={(e) => {
+            if (slashOpen) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const n = slashMatches.length;
+                setSlashIndex((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                return;
+              }
+              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                e.preventDefault();
+                pickSlash(slashMatches[Math.min(slashIndex, slashMatches.length - 1)]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setSlashClosed(true);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();

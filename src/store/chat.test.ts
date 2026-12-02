@@ -46,6 +46,7 @@ it("records the session info from sessionStarted", async () => {
       mcpServers: [{ name: "helm", status: "connected" }],
       tools: [],
       runtimeVersion: "2.1.328",
+      slashCommands: [],
     },
   });
   expect(useChatStore.getState().chats.c1.session?.skills).toEqual(["a", "b"]);
