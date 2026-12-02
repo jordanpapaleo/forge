@@ -12,6 +12,8 @@ import type { PullRequest } from "../../bindings/PullRequest";
 import type { ReviewComment } from "../../bindings/ReviewComment";
 import type { WorkspaceView } from "../../bindings/WorkspaceView";
 import { api } from "../../lib/api";
+import { choiceFor } from "../../lib/choose";
+import { toSendOptions } from "../../lib/models";
 import { relativeTime } from "../../lib/relative-time";
 import { emitRefresh, useScopedQuery } from "../../lib/scoped-query";
 import { onTermExit } from "../../lib/terminal-events";
@@ -78,11 +80,11 @@ async function sendToAgent(chatId: string | null, text: string) {
     return;
   }
   try {
-    await useChatStore.getState().send(chatId, text, [], {
-      model: null,
-      mode: "agent",
-      connection: "subscription",
-    });
+    const chat = Object.values(useWorkspacesStore.getState().chatsByWorkspace)
+      .flat()
+      .find((c) => c.id === chatId);
+    const choice = choiceFor(chat, chat?.workspaceId ?? "");
+    await useChatStore.getState().send(chatId, text, [], toSendOptions(choice, "agent"));
   } catch (e) {
     reportError("Couldn't send to the agent", e);
   }

@@ -38,6 +38,7 @@ export function chat(overrides: Partial<Chat> = {}): Chat {
     runtime: "claude-code",
     runtimeSessionId: null,
     model: null,
+    connection: null,
     status: "idle",
     updatedAt: new Date().toISOString(),
     prNumber: null,

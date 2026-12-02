@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ClaudeStatus } from "../../bindings/ClaudeStatus";
 import { api } from "../../lib/api";
+import { useModelOptions } from "../../lib/model-options";
 import { useCodexStore } from "../../store/codex";
-import { type Runtime, useSettingsStore } from "../../store/settings";
+import { useSettingsStore } from "../../store/settings";
 import { reportError } from "../../store/toast";
 import { MenuButton } from "../menu/MenuButton";
-import { GatewayCard } from "./GatewayCard";
+import { ConnectionsCard } from "./ConnectionsCard";
 
 function plural(plan: string) {
   return `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
@@ -143,8 +144,9 @@ function CodexCard() {
 }
 
 export function ModelsTab() {
-  const defaultRuntime = useSettingsStore((s) => s.defaultRuntime);
-  const setDefaultRuntime = useSettingsStore((s) => s.setDefaultRuntime);
+  const defaultModel = useSettingsStore((s) => s.defaultModel);
+  const setDefaultModel = useSettingsStore((s) => s.setDefaultModel);
+  const modelOptions = useModelOptions();
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const check = useCallback(async () => {
@@ -192,19 +194,19 @@ export function ModelsTab() {
         </p>
       </section>
       <CodexCard />
-      <GatewayCard />
+      <ConnectionsCard />
       <div className="flex items-center gap-2">
         <span>Default for new chats</span>
-        <MenuButton<Runtime>
+        <MenuButton<string>
           label="New chats use"
-          value={defaultRuntime}
-          options={[
-            { value: "claude-code", label: "Claude" },
-            { value: "codex", label: "OpenAI" },
-          ]}
-          onChange={(r) => setDefaultRuntime(r).catch((e) => reportError("Couldn't save", e))}
+          value={defaultModel}
+          options={modelOptions}
+          onChange={(key) => setDefaultModel(key).catch((e) => reportError("Couldn't save", e))}
         />
       </div>
+      <p className="text-[12px] text-muted">
+        A workspace can use its own default (Edit workspace). A chat keeps the model it last used.
+      </p>
     </div>
   );
 }

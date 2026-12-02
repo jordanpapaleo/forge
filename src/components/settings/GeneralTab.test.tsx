@@ -104,3 +104,11 @@ it("asks before installing a newer release (installing quits running agents)", a
   );
   expect(updater.check).toHaveBeenCalledTimes(1);
 });
+
+it("Run first-run setup again opens setup and closes Settings", async () => {
+  useUIStore.getState().openSettings("general");
+  render(<GeneralTab />);
+  await userEvent.click(screen.getByRole("button", { name: "Run first-run setup again" }));
+  expect(useUIStore.getState().setupOpen).toBe(true);
+  expect(useUIStore.getState().settingsOpen).toBe(false);
+});

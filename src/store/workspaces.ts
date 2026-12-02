@@ -6,6 +6,7 @@ import type { Chat } from "../bindings/Chat";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 import { api } from "../lib/api";
+import { resolveChoice } from "../lib/models";
 import { useSettingsStore } from "./settings";
 import { useUIStore } from "./ui";
 
@@ -60,7 +61,12 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
   },
   createChat: async (workspaceId) => {
     let chat = await api.chatCreate(workspaceId, NEW_CHAT_TITLE);
-    const runtime = useSettingsStore.getState().defaultRuntime;
+    const override = get().workspaces.find((w) => w.id === workspaceId)?.modelOverride ?? null;
+    const { runtime } = resolveChoice(
+      undefined,
+      override,
+      useSettingsStore.getState().defaultModel,
+    );
     if (runtime !== chat.runtime) chat = await api.chatSetRuntime(chat.id, runtime);
     const existing = get().chatsByWorkspace[workspaceId] ?? [];
     set({ chatsByWorkspace: { ...get().chatsByWorkspace, [workspaceId]: [chat, ...existing] } });

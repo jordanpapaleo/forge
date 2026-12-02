@@ -129,6 +129,22 @@ it("Send to agent puts a review comment into the chat", async () => {
   });
 });
 
+it("Send to agent uses the chat's own model and connection", async () => {
+  const ws = useWorkspacesStore.getState();
+  useWorkspacesStore.setState({
+    chatsByWorkspace: {
+      ...ws.chatsByWorkspace,
+      w1: (ws.chatsByWorkspace.w1 ?? []).map((c) =>
+        c.id === "c1" ? { ...c, model: "m1", connection: "gw" } : c,
+      ),
+    },
+  });
+  renderTab();
+  await userEvent.click(await screen.findByRole("button", { name: "Send to agent" }));
+  const sent = backend.calls.find((c) => c.cmd === "chat_send");
+  expect(sent?.args.options).toEqual({ model: "m1", mode: "agent", connection: "gw" });
+});
+
 it("failing checks can be sent to the agent", async () => {
   renderTab();
   await userEvent.click(await screen.findByRole("button", { name: "Ask agent to fix checks" }));

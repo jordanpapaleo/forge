@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use forge_core::connections::{self, ApiStyle, Connection, ConnectionModel, SignIn};
 use forge_core::events::{Attachment, ForgeEvent, StepStatus};
+use forge_core::secrets::MemorySecrets;
 use forge_core::store::{Chat, ChatStatus, NewFolder, NewWorkspace, Store, StoredEvent};
 use forge_core::supervisor::{SendOptions, Sink, Supervisor};
 
@@ -74,6 +76,7 @@ struct Env {
     sink: Arc<Collector>,
     sup: Supervisor,
     chat: Chat,
+    secrets: Arc<MemorySecrets>,
 }
 
 impl Env {
@@ -124,9 +127,11 @@ impl Env {
                 dir.path().join("env.log").display().to_string(),
             ),
         ];
+        let secrets = Arc::new(MemorySecrets::default());
         let sup = Supervisor::new(store.clone(), sink.clone())
             .with_claude_path(PathBuf::from(format!("{manifest}/tests/fake-claude.sh")))
             .with_env(envs)
+            .with_secrets(secrets.clone())
             .with_idle_timeout(idle);
         Env {
             dir,
@@ -134,6 +139,7 @@ impl Env {
             sink,
             sup,
             chat,
+            secrets,
         }
     }
 
@@ -162,7 +168,8 @@ impl Env {
                 ),
                 ("FAKE_BGPID".into(), d.join("bg.pid").display().to_string()),
                 ("FAKE_ENV".into(), d.join("env.log").display().to_string()),
-            ]);
+            ])
+            .with_secrets(env.secrets.clone());
         Env { sup, ..env }
     }
 
@@ -753,124 +760,233 @@ fn a_follow_up_never_shows_idle_while_it_runs() {
     }
 }
 
-fn gateway_opts(connection: forge_core::gateway::Connection) -> SendOptions {
+fn on(connection: Option<&str>, model: Option<&str>) -> SendOptions {
     SendOptions {
-        connection,
+        connection: connection.map(str::to_string),
+        model: model.map(str::to_string),
         ..SendOptions::default()
     }
 }
 
+impl Env {
+    fn add(&self, id: &str, style: ApiStyle, sign_in: SignIn, key: Option<&str>) {
+        connections::save(
+            &self.store,
+            &*self.secrets,
+            Connection {
+                id: id.into(),
+                name: id.into(),
+                style,
+                base_url: "https://ep.test/v1".into(),
+                sign_in,
+                models: vec![ConnectionModel {
+                    id: "m1".into(),
+                    label: "M1".into(),
+                    context_window: Some(64000),
+                }],
+                preset: None,
+            },
+            key.map(str::to_string),
+        )
+        .unwrap();
+    }
+
+    fn error_contains(&self, text: &str) -> bool {
+        wait_status(self, ChatStatus::Error);
+        self.store
+            .list_events(&self.chat.id, None)
+            .unwrap()
+            .iter()
+            .any(|e| matches!(&e.event, ForgeEvent::RuntimeError { message, .. } if message.contains(text)))
+    }
+}
+
 #[test]
-fn a_gateway_chat_runs_claude_with_the_gateway_env() {
-    use forge_core::gateway::Connection;
+fn the_migrated_gateway_runs_claude_with_the_v020_env() {
     let env = Env::new("replay", "simple_read.jsonl");
     env.store
         .set_setting("gateway.url", "https://gw.test")
         .unwrap();
+    connections::migrate_gateway(&env.store);
     env.sup
-        .send(
-            &env.chat.id,
-            "hi",
-            vec![],
-            gateway_opts(Connection::Gateway),
-        )
+        .send(&env.chat.id, "hi", vec![], on(Some("gateway"), None))
         .unwrap();
     env.sink.wait_for("turn end", |e| turns(e) == 1);
     assert_eq!(
         env.file("env.log").trim(),
-        "BASE=https://gw.test/anthropic KEY=unused"
+        "BASE=https://gw.test/anthropic KEY=unused TOKEN=unset"
     );
 }
 
 #[test]
-fn a_subscription_chat_gets_no_gateway_env() {
-    use forge_core::gateway::Connection;
+fn a_bearer_connection_passes_its_key_as_the_auth_token() {
     let env = Env::new("replay", "simple_read.jsonl");
-    env.store
-        .set_setting("gateway.url", "https://gw.test")
-        .unwrap();
+    env.add("or", ApiStyle::Anthropic, SignIn::Bearer, Some("sk-or-1"));
     env.sup
-        .send(
-            &env.chat.id,
-            "hi",
-            vec![],
-            gateway_opts(Connection::Subscription),
-        )
+        .send(&env.chat.id, "hi", vec![], on(Some("or"), Some("m1")))
         .unwrap();
     env.sink.wait_for("turn end", |e| turns(e) == 1);
-    let log = env.file("env.log");
-    assert!(!log.contains("gw.test"), "{log}");
+    assert_eq!(
+        env.file("env.log").trim(),
+        "BASE=https://ep.test/v1 KEY= TOKEN=sk-or-1"
+    );
+    assert!(!env.file("args.log").contains("sk-or-1"));
+}
+
+#[test]
+fn a_chat_without_a_connection_gets_no_connection_env() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.add("or", ApiStyle::Anthropic, SignIn::Bearer, Some("sk-or-1"));
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    assert_eq!(
+        env.file("env.log").trim(),
+        "BASE=unset KEY=unset TOKEN=unset"
+    );
 }
 
 #[test]
 fn switching_connection_between_turns_respawns_with_the_new_env() {
-    use forge_core::gateway::Connection;
     let env = Env::new("replay", "simple_read.jsonl");
-    env.store
-        .set_setting("gateway.url", "https://gw.test")
-        .unwrap();
+    env.add("gw", ApiStyle::Anthropic, SignIn::None, None);
     env.sup
-        .send(
-            &env.chat.id,
-            "one",
-            vec![],
-            gateway_opts(Connection::Subscription),
-        )
+        .send(&env.chat.id, "one", vec![], on(None, None))
         .unwrap();
     env.sink.wait_for("first turn", |e| turns(e) == 1);
     env.sup
-        .send(
-            &env.chat.id,
-            "two",
-            vec![],
-            gateway_opts(Connection::Gateway),
-        )
+        .send(&env.chat.id, "two", vec![], on(Some("gw"), None))
         .unwrap();
     env.sink.wait_for("second turn", |e| turns(e) == 2);
     let log = env.file("env.log");
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines.len(), 2, "{log}");
-    assert!(!lines[0].contains("gw.test"), "{log}");
-    assert_eq!(lines[1], "BASE=https://gw.test/anthropic KEY=unused");
+    assert_eq!(
+        lines,
+        [
+            "BASE=unset KEY=unset TOKEN=unset",
+            "BASE=https://ep.test/v1 KEY=unused TOKEN=unset"
+        ]
+    );
 }
 
 #[test]
-fn a_gateway_chat_without_a_saved_gateway_explains_and_does_not_start() {
-    use forge_core::gateway::Connection;
+fn a_removed_connection_explains_and_does_not_start() {
     let env = Env::new("replay", "simple_read.jsonl");
     env.sup
-        .send(
-            &env.chat.id,
-            "hi",
-            vec![],
-            gateway_opts(Connection::Gateway),
-        )
+        .send(&env.chat.id, "hi", vec![], on(Some("gone"), None))
         .unwrap();
-    wait_status(&env, ChatStatus::Error);
-    let events = env.store.list_events(&env.chat.id, None).unwrap();
-    assert!(events.iter().any(|e| matches!(
-        &e.event,
-        ForgeEvent::RuntimeError { message, .. } if message.contains("gateway isn't set up")
-    )));
+    assert!(env.error_contains("That connection was removed"));
     assert!(env.file("args.log").is_empty(), "claude should not start");
 }
 
 #[test]
-fn a_codex_chat_ignores_the_gateway_connection() {
-    use forge_core::gateway::Connection;
-    let env = Env::codex("replay");
-    env.store
-        .set_setting("gateway.url", "https://gw.test")
-        .unwrap();
+fn a_connection_missing_its_key_explains_and_does_not_start() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.add("or", ApiStyle::Anthropic, SignIn::Bearer, None);
     env.sup
-        .send(
-            &env.chat.id,
-            "hi",
-            vec![],
-            gateway_opts(Connection::Gateway),
-        )
+        .send(&env.chat.id, "hi", vec![], on(Some("or"), None))
+        .unwrap();
+    assert!(env.error_contains("or needs its API key"));
+    assert!(env.file("args.log").is_empty());
+}
+
+#[test]
+fn an_openai_connection_in_a_claude_chat_is_refused() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.add("xai", ApiStyle::Openai, SignIn::Bearer, Some("k"));
+    env.sup
+        .send(&env.chat.id, "hi", vec![], on(Some("xai"), None))
+        .unwrap();
+    assert!(env.error_contains("xai uses the OpenAI API, so it runs in OpenAI chats"));
+    assert!(env.file("args.log").is_empty());
+}
+
+#[test]
+fn an_anthropic_connection_in_a_codex_chat_is_refused() {
+    let env = Env::codex("replay");
+    env.add("gw", ApiStyle::Anthropic, SignIn::None, None);
+    env.sup
+        .send(&env.chat.id, "hi", vec![], on(Some("gw"), None))
+        .unwrap();
+    assert!(env.error_contains("gw uses the Anthropic API, so it runs in Claude chats"));
+    assert!(env.file("args.log").is_empty());
+}
+
+#[test]
+fn a_codex_chat_on_an_openai_connection_gets_provider_flags_and_the_key_env() {
+    let env = Env::codex("replay");
+    env.add("xai", ApiStyle::Openai, SignIn::Bearer, Some("sk-xai-1"));
+    env.sup
+        .send(&env.chat.id, "hi", vec![], on(Some("xai"), Some("m1")))
         .unwrap();
     env.sink.wait_for("turn end", |e| turns(e) == 1);
-    let log = env.file("env.log");
-    assert!(!log.contains("gw.test"), "{log}");
+    let args = env.file("args.log");
+    assert!(
+        args.trim().starts_with("-c model_provider=\"forge\" -c model_providers.forge={name=\"xai\", base_url=\"https://ep.test/v1\", wire_api=\"responses\", env_key=\"FORGE_PROVIDER_API_KEY\"} -c model_context_window=64000 app-server"),
+        "{args}"
+    );
+    assert!(!args.contains("sk-xai-1"));
+    assert!(
+        env.file("env.log").contains("PROVIDER_KEY=sk-xai-1"),
+        "{}",
+        env.file("env.log")
+    );
+}
+
+#[test]
+fn a_codex_chat_without_a_connection_has_no_provider_flags() {
+    let env = Env::codex("replay");
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    assert_eq!(env.file("args.log").trim(), "app-server");
+}
+
+#[test]
+fn a_send_records_the_chats_model_and_connection() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.add("gw", ApiStyle::Anthropic, SignIn::None, None);
+    env.sup
+        .send(&env.chat.id, "hi", vec![], on(Some("gw"), Some("m1")))
+        .unwrap();
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let chat = env.store.get_chat(&env.chat.id).unwrap();
+    assert_eq!(chat.model.as_deref(), Some("m1"));
+    assert_eq!(chat.connection.as_deref(), Some("gw"));
+    env.sup
+        .send(&env.chat.id, "again", vec![], on(None, None))
+        .unwrap();
+    env.sink.wait_for("turn end", |e| turns(e) == 2);
+    let chat = env.store.get_chat(&env.chat.id).unwrap();
+    assert_eq!((chat.model, chat.connection), (None, None));
+}
+
+#[test]
+fn the_workspace_model_override_is_not_passed_as_a_model() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    let ws = env.store.get_workspace(&env.chat.workspace_id).unwrap();
+    env.store
+        .update_workspace(
+            &ws.id,
+            NewWorkspace {
+                name: ws.name.clone(),
+                folders: ws
+                    .folders
+                    .iter()
+                    .map(|f| NewFolder {
+                        path: f.path.clone(),
+                        read_only: f.read_only,
+                    })
+                    .collect(),
+                model_override: Some("codex|gpt-x|".into()),
+                dev_command: None,
+                require_signed: false,
+            },
+        )
+        .unwrap();
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    assert!(
+        !env.file("args.log").contains("gpt-x"),
+        "{}",
+        env.file("args.log")
+    );
 }

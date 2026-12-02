@@ -54,7 +54,7 @@ it("records the session info from sessionStarted", async () => {
 
 it("send passes text, attachments and options", async () => {
   handle("chat_send", () => null);
-  const options = { model: null, mode: "agent", connection: "subscription" } as const;
+  const options = { model: null, mode: "agent", connection: null } as const;
   await useChatStore.getState().send("c1", "go", [], options);
   expect(backend.calls).toContainEqual({
     cmd: "chat_send",

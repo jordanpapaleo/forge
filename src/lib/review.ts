@@ -6,6 +6,8 @@ import { reportError, useToastStore } from "../store/toast";
 import { useUIStore } from "../store/ui";
 import { useWorkspacesStore } from "../store/workspaces";
 import { api } from "./api";
+import { choiceFor } from "./choose";
+import { toSendOptions } from "./models";
 
 export type ReviewRuntime = "claude-code" | "codex";
 
@@ -73,11 +75,12 @@ export async function startReview(opts: {
     const prompt = REVIEW_PROMPT.replaceAll("<base>", base)
       .replace("<intent>", intent)
       .replace("<path>", path);
-    await api.chatSend(chat.id, prompt, [], {
-      model: null,
-      mode: "ask",
-      connection: "subscription",
-    });
+    await api.chatSend(
+      chat.id,
+      prompt,
+      [],
+      toSendOptions(choiceFor(chat, opts.workspaceId), "ask"),
+    );
     return chat.id;
   } catch (e) {
     reportError("Couldn't start the review", e);

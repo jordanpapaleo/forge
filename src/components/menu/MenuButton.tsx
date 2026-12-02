@@ -37,15 +37,18 @@ export function MenuButton<T>({
   value,
   options,
   onChange,
+  placeholder = "",
 }: {
   label: string;
   value: T;
   options: MenuOption<T>[];
   onChange: (value: T) => void;
+  /** Shown while no option matches `value`. */
+  placeholder?: string;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const current = options.find((o) => !o.onSelect && o.value === value)?.label ?? "";
+  const current = options.find((o) => !o.onSelect && o.value === value)?.label ?? placeholder;
   return (
     <>
       <button

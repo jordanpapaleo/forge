@@ -50,7 +50,7 @@ it("opens a read-only review chat on the other model family", async () => {
     `Review: ${chat().title}`,
   );
   const send = backend.calls.find((c) => c.cmd === "chat_send")?.args;
-  expect(send?.options).toEqual({ model: null, mode: "ask", connection: "subscription" });
+  expect(send?.options).toEqual({ model: null, mode: "ask", connection: null });
   expect(send?.text).toBe(
     REVIEW_PROMPT.replaceAll("<base>", "main")
       .replace("<intent>", "Fix the login bug")
@@ -92,4 +92,14 @@ it("names the folder under review, so a second folder isn't diffed in the first"
   await startReview({ workspaceId: "w1", folderId: "f2", runtime: "claude-code" });
   const text = String(backend.calls.find((c) => c.cmd === "chat_send")?.args.text);
   expect(text).toContain(`Review the repository at ${workspace().folders[1].path}`);
+});
+
+it("the review chat runs on the workspace's default model for that family", async () => {
+  useWorkspacesStore.setState({
+    workspaces: [workspace({ modelOverride: "codex|grok-5|xai" })],
+    chatsByWorkspace: { w1: [chat()] },
+  });
+  await startReview({ workspaceId: "w1", fromChatId: "c1", folderId: "f1", runtime: "codex" });
+  const send = backend.calls.find((c) => c.cmd === "chat_send")?.args;
+  expect(send?.options).toEqual({ model: "grok-5", mode: "ask", connection: "xai" });
 });

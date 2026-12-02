@@ -5,6 +5,8 @@ import type { AgentsConfig } from "../../bindings/AgentsConfig";
 import type { Attachment } from "../../bindings/Attachment";
 import type { SendOptions } from "../../bindings/SendOptions";
 import { api } from "../../lib/api";
+import { useChoiceFor } from "../../lib/choose";
+import { toSendOptions } from "../../lib/models";
 import { slashItems } from "../../lib/slash";
 import type { Turn } from "../../lib/turns";
 import { contextPercent, summarizeUsage } from "../../lib/usage";
@@ -36,11 +38,7 @@ export function ChatView({ chatId }: { chatId: string }) {
   const turns = chat?.turns ?? EMPTY;
   const running = turns.find((t) => t.status === "running");
   const endRef = useRef<HTMLDivElement>(null);
-  const lastOptions = useRef<SendOptions>({
-    model: null,
-    mode: "agent",
-    connection: "subscription",
-  });
+  const lastOptions = useRef<SendOptions | null>(null);
 
   useEffect(() => {
     open(chatId).catch((e) => reportError("Couldn't load the chat", e));
@@ -78,14 +76,29 @@ export function ChatView({ chatId }: { chatId: string }) {
       .catch((e) => reportError("Couldn't switch the model family", e));
   }
 
+  // The model to start on: the chat's last one, else the workspace's or app's default.
+  const initialChoice = useChoiceFor(record, record?.workspaceId);
+
   function doSend(text: string, attachments: Attachment[], options: SendOptions) {
     lastOptions.current = options;
+    // Remember the choice now (the backend saves it too), so reopening the
+    // chat offers the same model.
+    if (record && (record.model !== options.model || record.connection !== options.connection)) {
+      useWorkspacesStore
+        .getState()
+        .upsertChat({ ...record, model: options.model, connection: options.connection });
+    }
     send(chatId, text, attachments, options).catch((e) => reportError("Couldn't send", e));
   }
 
   function retry() {
     const last = [...turns].reverse().find((t) => t.user)?.user;
-    if (last) doSend(last.text, last.attachments, lastOptions.current);
+    if (last)
+      doSend(
+        last.text,
+        last.attachments,
+        lastOptions.current ?? toSendOptions(initialChoice, "agent"),
+      );
   }
 
   const summary = summarizeUsage(turns);
@@ -151,6 +164,7 @@ export function ChatView({ chatId }: { chatId: string }) {
           slashItems={slash}
           runtime={record?.runtime === "codex" ? "codex" : "claude-code"}
           locked={turns.length > 0 || Boolean(record?.runtimeSessionId)}
+          initialChoice={initialChoice}
           onRuntimeChange={switchRuntime}
         />
       </div>

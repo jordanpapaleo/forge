@@ -9,10 +9,13 @@ import type { Chat } from "../bindings/Chat";
 import type { ClaudeStatus } from "../bindings/ClaudeStatus";
 import type { CodexStatus } from "../bindings/CodexStatus";
 import type { CommitResult } from "../bindings/CommitResult";
+import type { Connection } from "../bindings/Connection";
+import type { ConnectionCheck } from "../bindings/ConnectionCheck";
+import type { ConnectionDraft } from "../bindings/ConnectionDraft";
+import type { ConnectionView } from "../bindings/ConnectionView";
 import type { Entry } from "../bindings/Entry";
 import type { FileDiff } from "../bindings/FileDiff";
 import type { FolderChangesView } from "../bindings/FolderChangesView";
-import type { GatewayStatus } from "../bindings/GatewayStatus";
 import type { GhStatus } from "../bindings/GhStatus";
 import type { NewFolder } from "../bindings/NewFolder";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
@@ -76,7 +79,13 @@ export const api = {
   codexSignInCancel: () => invoke<null>("codex_sign_in_cancel"),
   codexSignInUrl: () => invoke<string | null>("codex_sign_in_url"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
-  gatewayCheck: (url: string) => invoke<GatewayStatus>("gateway_check", { url }),
+  connectionsList: () => invoke<ConnectionView[]>("connections_list"),
+  /** Lists an endpoint's models; never rejects for an unreachable endpoint. */
+  connectionTest: (draft: ConnectionDraft) => invoke<ConnectionCheck>("connection_test", { draft }),
+  /** A non-empty key goes to the Keychain; null keeps the saved one. */
+  connectionSave: (connection: Connection, key: string | null) =>
+    invoke<ConnectionView>("connection_save", { connection, key }),
+  connectionDelete: (id: string) => invoke<null>("connection_delete", { id }),
   /** A GitHub release document for Check for Updates (status + body; the backend follows redirects). */
   fetchUpdateDocument: (url: string) =>
     invoke<{ status: number; body: string }>("fetch_update_document", { url }),

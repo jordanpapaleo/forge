@@ -2,16 +2,17 @@
 
 pub mod agents_config;
 pub mod attachments;
+pub mod connections;
 pub mod env;
 pub mod events;
 pub mod family_theme;
 pub mod files;
 pub mod folder_meta;
-pub mod gateway;
 pub mod git;
 pub mod github;
 pub mod pty;
 pub mod runtime;
+pub mod secrets;
 pub mod store;
 pub mod supervisor;
 pub mod views;

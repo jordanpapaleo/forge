@@ -18,6 +18,8 @@ pub struct AppState {
     pub watchers: std::sync::Mutex<std::collections::HashMap<String, forge_core::watch::Watcher>>,
     /// The `codex login` in progress (Settings › Models), if any.
     pub codex_login: std::sync::Mutex<Option<Arc<forge_core::runtime::codex::status::Login>>>,
+    /// Connection keys: the login Keychain.
+    pub secrets: Arc<dyn forge_core::secrets::Secrets>,
 }
 
 #[derive(Serialize, Clone)]
@@ -80,7 +82,12 @@ impl AppState {
         // message doesn't wait for it.
         std::thread::spawn(forge_core::env::login_path);
         let home = app.path().home_dir().map_err(|e| e.to_string())?;
+        // v0.2.0's gateway address becomes a connection (once).
+        forge_core::connections::migrate_gateway(&store);
+        let secrets: Arc<dyn forge_core::secrets::Secrets> =
+            Arc::new(forge_core::secrets::KeychainSecrets);
         let supervisor = Supervisor::new(store.clone(), Arc::new(TauriSink(app.clone())))
+            .with_secrets(secrets.clone())
             // Every chat loads the user's ~/.agents config (no link.sh needed).
             .with_agents_config(
                 home.join(".agents"),
@@ -96,6 +103,7 @@ impl AppState {
             data_dir,
             watchers: Default::default(),
             codex_login: Default::default(),
+            secrets,
         })
     }
 }

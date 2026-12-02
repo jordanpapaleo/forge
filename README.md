@@ -30,6 +30,20 @@ They're built by CI and untested.
 Forge finds these on your login shell's `PATH`, so an app launched from Finder
 sees the same tools as your terminal.
 
+## Other model providers
+
+Settings › Models › Connections adds any provider whose API Claude Code or
+Codex can speak, without a Forge update. Endpoints that speak the Anthropic
+Messages API (an AI gateway, the Anthropic API, OpenRouter, Ollama) run in
+Claude chats. Endpoints that speak OpenAI's Responses API (the OpenAI API,
+xAI, Hugging Face, LM Studio) run in OpenAI chats through Codex. Codex no
+longer supports the older chat-completions API, so for a provider that only
+offers that, such as Gemini directly, use it through OpenRouter or Hugging
+Face. Keys are kept in the macOS Keychain.
+
+New chats start on the model chosen under "New chats use". A workspace can
+choose its own default, and a chat keeps the model it last used.
+
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

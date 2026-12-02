@@ -45,6 +45,8 @@ pub struct Chat {
     pub runtime: String,
     pub runtime_session_id: Option<String>,
     pub model: Option<String>,
+    /// The model connection the chat last ran on; `None` = the agent's own login.
+    pub connection: Option<String>,
     pub status: ChatStatus,
     pub updated_at: String,
     /// The pull request opened from this chat, if any.
@@ -57,7 +59,7 @@ pub struct Chat {
 /// Chat runtimes: Claude Code, or Codex (OpenAI models).
 pub const RUNTIMES: [&str; 2] = ["claude-code", "codex"];
 
-const COLUMNS: &str = "id, workspace_id, title, runtime, runtime_session_id, model, status, updated_at, pr_number, pr_url, pr_state";
+const COLUMNS: &str = "id, workspace_id, title, runtime, runtime_session_id, model, status, updated_at, pr_number, pr_url, pr_state, connection";
 
 fn row_to_chat(r: &Row<'_>) -> rusqlite::Result<Chat> {
     let status: String = r.get(6)?;
@@ -73,6 +75,7 @@ fn row_to_chat(r: &Row<'_>) -> rusqlite::Result<Chat> {
         pr_number: r.get(8)?,
         pr_url: r.get(9)?,
         pr_state: r.get(10)?,
+        connection: r.get(11)?,
     })
 }
 
@@ -155,8 +158,18 @@ impl Store {
         self.update_chat(id, "status", status.as_str())
     }
 
-    pub fn set_chat_model(&self, id: &str, model: &str) -> Result<()> {
-        self.update_chat(id, "model", model)
+    /// The model and connection the chat last ran on (kept for reopening it).
+    pub fn set_chat_choice(
+        &self,
+        id: &str,
+        model: Option<&str>,
+        connection: Option<&str>,
+    ) -> Result<()> {
+        let n = self.conn().execute(
+            "UPDATE chats SET model = ?2, connection = ?3 WHERE id = ?1",
+            params![id, model, connection],
+        )?;
+        found(n, "chat", id)
     }
 
     /// Chats left "running" by a quit or crash: end their open turn as

@@ -30,3 +30,15 @@ it("applies the chat size as a CSS variable", async () => {
   await useSettingsStore.getState().setChatTextSize(15);
   expect(document.documentElement.style.getPropertyValue("--chat-font-size")).toBe("15px");
 });
+
+it("the default model loads, and a pre-v0.3 defaultRuntime=codex maps to OpenAI's default", async () => {
+  handle("settings_get", ({ key }) => (key === "defaultModel" ? "claude-code|m1|gw" : null));
+  await useSettingsStore.getState().load();
+  expect(useSettingsStore.getState().defaultModel).toBe("claude-code|m1|gw");
+  handle("settings_get", ({ key }) => (key === "defaultRuntime" ? "codex" : null));
+  await useSettingsStore.getState().load();
+  expect(useSettingsStore.getState().defaultModel).toBe("codex||");
+  handle("settings_get", () => null);
+  await useSettingsStore.getState().load();
+  expect(useSettingsStore.getState().defaultModel).toBe("claude-code||");
+});

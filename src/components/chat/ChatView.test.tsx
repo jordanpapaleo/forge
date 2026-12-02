@@ -124,3 +124,50 @@ it("switching an empty chat to an OpenAI model saves its runtime", async () => {
   );
   expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].runtime).toBe("codex");
 });
+
+describe("the chat's model", () => {
+  beforeEach(() => {
+    useCodexStore.setState({ status: null });
+    handle("connections_list", () => []);
+  });
+
+  it("starts on the model the chat last used, and remembers a new one", async () => {
+    useWorkspacesStore.setState({
+      chatsByWorkspace: { w1: [chatFixture({ id: "c1", model: "claude-sonnet-5-5" })] },
+    });
+    render(<ChatView chatId="c1" />);
+    await screen.findByText("What should we work on?");
+    expect(screen.getByRole("button", { name: "Model: Claude Sonnet 5.5" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Model: Claude Sonnet 5.5" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Claude Opus 5.5" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Message the agent" }), "go{Enter}");
+    const record = useWorkspacesStore.getState().chatsByWorkspace.w1[0];
+    expect([record.model, record.connection]).toEqual(["claude-opus-5-5", null]);
+  });
+
+  it("picking an OpenAI model in an empty Claude chat switches family and keeps the pick", async () => {
+    useCodexStore.setState({
+      status: {
+        installed: true,
+        version: "1",
+        signedIn: true,
+        plan: "plus",
+        models: [
+          { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true },
+          { id: "gpt-6.2-astra", label: "GPT-6.2-Astra", isDefault: false },
+        ],
+      },
+    });
+    useWorkspacesStore.setState({ chatsByWorkspace: { w1: [chatFixture({ id: "c1" })] } });
+    handle("chat_set_runtime", () => chatFixture({ id: "c1", runtime: "codex" }));
+    render(<ChatView chatId="c1" />);
+    await screen.findByText("What should we work on?");
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "GPT-6.2-Astra" }));
+    expect(await screen.findByRole("button", { name: "Model: GPT-6.2-Astra" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].runtime).toBe("codex"),
+    );
+    expect(screen.getByRole("button", { name: "Model: GPT-6.2-Astra" })).toBeInTheDocument();
+  });
+});

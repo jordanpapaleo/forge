@@ -7,7 +7,7 @@
 # server) and writes its pid to $FAKE_BGPID.
 echo "$*" >> "$FAKE_ARGS"
 if [ -n "$FAKE_ENV" ]; then
-  echo "BASE=${ANTHROPIC_BASE_URL-unset} KEY=${ANTHROPIC_API_KEY-unset}" >> "$FAKE_ENV"
+  echo "BASE=${ANTHROPIC_BASE_URL-unset} KEY=${ANTHROPIC_API_KEY-unset} TOKEN=${ANTHROPIC_AUTH_TOKEN-unset}" >> "$FAKE_ENV"
 fi
 n=0
 while IFS= read -r line; do

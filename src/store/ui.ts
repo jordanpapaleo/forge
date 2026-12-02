@@ -44,6 +44,11 @@ interface UIStore {
   editWorkspace: (workspaceId: string) => void;
   closeWorkspaceDialog: () => void;
 
+  /** The first-run setup (W2) covers the window. */
+  setupOpen: boolean;
+  openSetup: () => void;
+  closeSetup: () => void;
+
   reset: () => void;
 }
 
@@ -55,6 +60,7 @@ const initial = {
   flyoutWorkspaceId: null,
   newWorkspaceOpen: false,
   editingWorkspaceId: null,
+  setupOpen: false,
 };
 
 export const useUIStore = create<UIStore>((set, get) => ({
@@ -86,6 +92,9 @@ export const useUIStore = create<UIStore>((set, get) => ({
   setNewWorkspaceOpen: (newWorkspaceOpen) => set({ newWorkspaceOpen, editingWorkspaceId: null }),
   editWorkspace: (editingWorkspaceId) => set({ editingWorkspaceId, newWorkspaceOpen: false }),
   closeWorkspaceDialog: () => set({ newWorkspaceOpen: false, editingWorkspaceId: null }),
+
+  openSetup: () => set({ setupOpen: true, settingsOpen: false }),
+  closeSetup: () => set({ setupOpen: false }),
 
   reset: () => set({ ...initial }),
 }));

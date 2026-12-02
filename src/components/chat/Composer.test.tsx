@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCodexStore } from "../../store/codex";
-import { useGatewayStore } from "../../store/gateway";
+import { useConnectionsStore } from "../../store/connections";
 import { useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { handle } from "../../test/backend";
@@ -33,7 +33,7 @@ const codex = {
 
 beforeEach(() => {
   useCodexStore.setState({ status: codex, signingIn: false });
-  useGatewayStore.setState({ url: null, status: null });
+  useConnectionsStore.setState({ views: [], checks: {}, loaded: true });
   handle("settings_get", () => null);
   handle("attachment_save", ({ mediaType }) => ({
     path: `/data/attachments/C1/${Math.random()}.png`,
@@ -55,7 +55,7 @@ it("Enter sends; Shift+Enter makes a new line", async () => {
   expect(onSend).toHaveBeenCalledWith("one\ntwo", [], {
     model: null,
     mode: "agent",
-    connection: "subscription",
+    connection: null,
   });
   expect(box).toHaveValue("");
 });
@@ -86,7 +86,7 @@ it("mode and model pickers pass their values", async () => {
   expect(onSend).toHaveBeenCalledWith("go", [], {
     model: "claude-sonnet-5-5",
     mode: "plan",
-    connection: "subscription",
+    connection: null,
   });
 });
 
@@ -108,7 +108,7 @@ it("pasting an image adds a removable thumbnail and allows sending with no text"
   expect(onSend).toHaveBeenCalledWith("", [expect.objectContaining({ mediaType: "image/png" })], {
     model: null,
     mode: "agent",
-    connection: "subscription",
+    connection: null,
   });
   expect(screen.queryByRole("button", { name: "Remove image 1" })).not.toBeInTheDocument();
 });
@@ -213,7 +213,7 @@ describe("slash menu", () => {
     expect(onSend).toHaveBeenCalledWith("/compact", [], {
       model: null,
       mode: "agent",
-      connection: "subscription",
+      connection: null,
     });
   });
 
@@ -257,7 +257,7 @@ describe("model families", () => {
     expect(onSend).toHaveBeenCalledWith("go", [], {
       model: "gpt-6.2-astra",
       mode: "agent",
-      connection: "subscription",
+      connection: null,
     });
   });
 
@@ -282,55 +282,98 @@ describe("model families", () => {
   });
 });
 
-describe("gateway connection", () => {
-  const gateway = {
-    reachable: true,
-    models: [
-      { id: "claude-opus-5-5", displayName: "Claude Opus 5.5" },
-      { id: "claude-sonnet-5-5", displayName: "Claude Sonnet 5.5" },
-    ],
-    error: null,
-  };
-
-  it("offers no gateway group until the gateway is reachable", async () => {
-    setup();
-    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
-    expect(
-      within(screen.getByRole("menu")).queryByText("Claude · Gateway"),
-    ).not.toBeInTheDocument();
+describe("model connections", () => {
+  const view = (
+    id: string,
+    name: string,
+    style: "anthropic" | "openai",
+    models: string[] = [],
+  ) => ({
+    connection: {
+      id,
+      name,
+      style,
+      baseUrl: "https://ep.test",
+      signIn: "none" as const,
+      models: models.map((m) => ({ id: m, label: m.toUpperCase(), contextWindow: null })),
+      preset: null,
+    },
+    hasKey: false,
   });
 
-  it("lists the gateway's models under Claude · Gateway", async () => {
-    useGatewayStore.setState({ url: "https://gw.example.com", status: gateway });
+  it("each connection is a group named for its agent", async () => {
+    useConnectionsStore.setState({
+      views: [view("gw", "Work gateway", "anthropic"), view("xai", "xAI", "openai", ["grok-5"])],
+      checks: {
+        gw: {
+          reachable: true,
+          models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5", contextWindow: null }],
+          error: null,
+        },
+      },
+    });
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
     const menu = screen.getByRole("menu");
-    expect(within(menu).getByText("Claude · Gateway")).toBeInTheDocument();
+    expect(within(menu).getByText("Work gateway · Claude Code")).toBeInTheDocument();
     expect(within(menu).getAllByRole("menuitemradio", { name: "Claude Opus 5.5" })).toHaveLength(2);
+    expect(within(menu).getByText("xAI · Codex")).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitemradio", { name: "GROK-5" })).toBeInTheDocument();
   });
 
-  it("choosing a gateway model sends it with the gateway connection", async () => {
-    useGatewayStore.setState({ url: "https://gw.example.com", status: gateway });
+  it("chosen models replace the endpoint's full list", async () => {
+    useConnectionsStore.setState({
+      views: [view("or", "OpenRouter", "anthropic", ["x-ai/grok-5"])],
+      checks: {
+        or: {
+          reachable: true,
+          models: [{ id: "other/model", label: "Other", contextWindow: null }],
+          error: null,
+        },
+      },
+    });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitemradio", { name: "X-AI/GROK-5" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitemradio", { name: "Other" })).not.toBeInTheDocument();
+  });
+
+  it("choosing a connection's model sends it with that connection", async () => {
+    useConnectionsStore.setState({
+      views: [view("gw", "Gateway", "anthropic", ["claude-opus-5-5"])],
+    });
     const { onSend, box } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
-    const opus = within(screen.getByRole("menu")).getAllByRole("menuitemradio", {
-      name: "Claude Opus 5.5",
-    });
-    await userEvent.click(opus[1]); // the second one is the gateway's
+    await userEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitemradio", { name: "CLAUDE-OPUS-5-5" }),
+    );
     await userEvent.type(box, "go{Enter}");
     expect(onSend).toHaveBeenCalledWith("go", [], {
       model: "claude-opus-5-5",
       mode: "agent",
-      connection: "gateway",
+      connection: "gw",
     });
   });
 
-  it("OpenAI chats get no gateway group", async () => {
-    useGatewayStore.setState({ url: "https://gw.example.com", status: gateway });
+  it("a started OpenAI chat shows only OpenAI and Codex connections", async () => {
+    useConnectionsStore.setState({
+      views: [view("gw", "Gateway", "anthropic", ["c1"]), view("xai", "xAI", "openai", ["g1"])],
+    });
     setup({ runtime: "codex", locked: true });
     await userEvent.click(screen.getByRole("button", { name: "Model: Default (GPT-6.2-Sol)" }));
-    expect(
-      within(screen.getByRole("menu")).queryByText("Claude · Gateway"),
-    ).not.toBeInTheDocument();
+    const menu = screen.getByRole("menu");
+    expect(within(menu).queryByText("Gateway · Claude Code")).not.toBeInTheDocument();
+    expect(within(menu).getByText("xAI · Codex")).toBeInTheDocument();
+  });
+
+  it("starts on the initial choice", async () => {
+    useConnectionsStore.setState({ views: [view("gw", "Gateway", "anthropic", ["m1"])] });
+    const { onSend, box } = setup({
+      initialChoice: { runtime: "claude-code", model: "m1", connection: "gw" },
+    });
+    expect(screen.getByRole("button", { name: "Model: M1" })).toBeInTheDocument();
+    await userEvent.type(box, "go{Enter}");
+    expect(onSend).toHaveBeenCalledWith("go", [], { model: "m1", mode: "agent", connection: "gw" });
   });
 });

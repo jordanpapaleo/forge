@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use forge_core::connections::{self, Connection, ConnectionCheck, ConnectionDraft, ConnectionView};
 use forge_core::events::Attachment;
 use forge_core::store::{Chat, NewFolder, NewWorkspace, StoredEvent};
 use forge_core::supervisor::SendOptions;
@@ -236,11 +237,41 @@ pub fn codex_status() -> forge_core::runtime::codex::status::CodexStatus {
     forge_core::runtime::codex::status::check(&forge_core::env::login_path())
 }
 
-/// Asks the AI gateway for its Claude models. Never errors: an unreachable
-/// gateway comes back as `reachable: false` with a message.
+/// Saved model connections (never their keys).
 #[tauri::command(async)]
-pub fn gateway_check(url: String) -> forge_core::gateway::GatewayStatus {
-    forge_core::gateway::check(&url, &forge_core::env::login_path())
+pub fn connections_list(state: State<'_, AppState>) -> Vec<ConnectionView> {
+    connections::views(&state.store, &*state.secrets)
+}
+
+/// Lists an endpoint's models. A typed key is used as is; without one, the
+/// saved key of `draft.id` while the address stays on its host. Never
+/// errors: a failure is `reachable: false`.
+#[tauri::command(async)]
+pub fn connection_test(state: State<'_, AppState>, draft: ConnectionDraft) -> ConnectionCheck {
+    let key = connections::key_for_test(&state.store, &*state.secrets, &draft);
+    connections::check(&draft, key.as_deref(), &forge_core::env::login_path())
+}
+
+/// Adds or replaces a connection; a non-empty `key` goes to the Keychain.
+#[tauri::command(async)]
+pub fn connection_save(
+    state: State<'_, AppState>,
+    connection: Connection,
+    key: Option<String>,
+) -> CmdResult<ConnectionView> {
+    let saved = connections::save(&state.store, &*state.secrets, connection, key)?;
+    let has_key =
+        saved.sign_in != connections::SignIn::None && state.secrets.get(&saved.id).is_some();
+    Ok(ConnectionView {
+        connection: saved,
+        has_key,
+    })
+}
+
+/// Removes a connection and its Keychain key.
+#[tauri::command(async)]
+pub fn connection_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    connections::delete(&state.store, &*state.secrets, &id)
 }
 
 /// Signs in with ChatGPT (`codex login` opens the browser), then re-checks.

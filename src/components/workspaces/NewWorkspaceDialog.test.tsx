@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
+import { handle } from "../../test/backend";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 
 const pick = vi.fn();
@@ -11,6 +12,14 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: (...args: unknown[]) => pick
 const createWorkspace = vi.fn();
 
 beforeEach(() => {
+  handle("connections_list", () => []);
+  handle("codex_status", () => ({
+    installed: false,
+    version: null,
+    signedIn: false,
+    plan: null,
+    models: [],
+  }));
   pick.mockReset();
   createWorkspace.mockReset();
   useUIStore.getState().reset();
@@ -131,6 +140,18 @@ describe("editing an existing workspace", () => {
       requireSigned: false,
     });
     expect(useUIStore.getState().editingWorkspaceId).toBeNull();
+  });
+
+  it("a workspace can pick its own default model", async () => {
+    updateWorkspace.mockResolvedValue(undefined);
+    render(<NewWorkspaceDialog />);
+    await userEvent.click(screen.getByRole("button", { name: "Default model: App default" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5.5" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateWorkspace).toHaveBeenCalledWith(
+      "w1",
+      expect.objectContaining({ modelOverride: "claude-code|claude-sonnet-5-5|" }),
+    );
   });
 
   it("Cancel leaves it unchanged", async () => {

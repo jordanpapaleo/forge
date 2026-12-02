@@ -3,6 +3,7 @@ import { ChatView } from "./components/chat/ChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AppShell } from "./components/layout/AppShell";
 import { SettingsModal } from "./components/settings/SettingsModal";
+import { SetupView } from "./components/setup/SetupView";
 import { ToastContainer } from "./components/ToastContainer";
 import { NewWorkspaceDialog } from "./components/workspaces/NewWorkspaceDialog";
 import { useShortcuts } from "./hooks/useShortcuts";
@@ -10,6 +11,7 @@ import { useWorkspaceWatch } from "./hooks/useWorkspaceWatch";
 import { listenToTerminals } from "./lib/terminal-events";
 import { listenToChats } from "./store/chat";
 import { useSettingsStore } from "./store/settings";
+import { maybeOpenSetup } from "./store/setup";
 import { useThemeStore } from "./store/theme";
 import { reportError } from "./store/toast";
 import { useUIStore } from "./store/ui";
@@ -38,7 +40,10 @@ async function boot() {
   }
   const { workspaces, chatsByWorkspace, expanded } = useWorkspacesStore.getState();
   const first = workspaces[0];
-  if (!first) return;
+  if (!first) {
+    await maybeOpenSetup().catch((e) => reportError("Couldn't open setup", e));
+    return;
+  }
   useWorkspacesStore.setState({ expanded: { ...expanded, [first.id]: true } });
   const recent = chatsByWorkspace[first.id]?.[0];
   useUIStore
@@ -54,6 +59,7 @@ export default function App() {
   useShortcuts();
   useWorkspaceWatch();
   const settingsOpen = useUIStore((s) => s.settingsOpen);
+  const setupOpen = useUIStore((s) => s.setupOpen);
   const workspaceDialog = useUIStore((s) => (s.newWorkspaceOpen ? "new" : s.editingWorkspaceId));
   useEffect(() => {
     boot();
@@ -65,6 +71,7 @@ export default function App() {
       </AppShell>
       {settingsOpen && <SettingsModal />}
       {workspaceDialog && <NewWorkspaceDialog key={workspaceDialog} />}
+      {setupOpen && <SetupView />}
       <ToastContainer />
     </ErrorBoundary>
   );

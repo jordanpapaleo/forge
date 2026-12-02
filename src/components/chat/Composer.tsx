@@ -5,27 +5,17 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { AgentMode } from "../../bindings/AgentMode";
 import type { Attachment } from "../../bindings/Attachment";
-import type { Connection } from "../../bindings/Connection";
 import type { SendOptions } from "../../bindings/SendOptions";
 import { api } from "../../lib/api";
+import { SIGN_IN, useModelOptions } from "../../lib/model-options";
+import { type Choice, choiceKey, parseChoice, type Runtime, toSendOptions } from "../../lib/models";
 import { filterSlash, type SlashItem } from "../../lib/slash";
-import { useCodexStore } from "../../store/codex";
-import { useGatewayStore } from "../../store/gateway";
 import { reportError, useToastStore } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
-import { MenuButton, type MenuOption } from "../menu/MenuButton";
+import { MenuButton } from "../menu/MenuButton";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMAGES = 20;
-
-export const MODELS: { id: string | null; label: string }[] = [
-  { id: null, label: "Default model" },
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
-  { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
-];
 
 const MODES: { id: AgentMode; label: string }[] = [
   { id: "agent", label: "Agent" },
@@ -39,67 +29,6 @@ function warn(message: string) {
 
 const MAX_SLASH = 8;
 
-type Runtime = "claude-code" | "codex";
-const SIGN_IN = "sign-in";
-const key = (runtime: string, model: string | null, connection: Connection = "subscription") =>
-  `${runtime}|${model ?? ""}|${connection}`;
-
-/** The model menu: Claude and OpenAI groups (only the chat's own once it has started). */
-function useModelOptions(runtime: Runtime, locked: boolean): MenuOption<string>[] {
-  const codex = useCodexStore((s) => s.status);
-  const load = useCodexStore((s) => s.load);
-  const openSettings = useUIStore((s) => s.openSettings);
-  const gateway = useGatewayStore((s) => s.status);
-  const loadGateway = useGatewayStore((s) => s.load);
-  useEffect(() => {
-    load();
-  }, [load]);
-  useEffect(() => {
-    if (!useGatewayStore.getState().status) loadGateway();
-  }, [loadGateway]);
-  const options: MenuOption<string>[] = [];
-  if (!locked || runtime === "claude-code") {
-    for (const m of MODELS) {
-      options.push({ value: key("claude-code", m.id), label: m.label, group: "Claude" });
-    }
-    if (gateway?.reachable) {
-      options.push({
-        value: key("claude-code", null, "gateway"),
-        label: "Default model",
-        group: "Claude · Gateway",
-      });
-      for (const m of gateway.models) {
-        options.push({
-          value: key("claude-code", m.id, "gateway"),
-          label: m.displayName,
-          group: "Claude · Gateway",
-        });
-      }
-    }
-  }
-  if ((!locked || runtime === "codex") && codex) {
-    if (!codex.installed || !codex.signedIn) {
-      options.push({
-        value: SIGN_IN,
-        label: "Sign in with ChatGPT…",
-        group: "OpenAI",
-        onSelect: () => openSettings("models"),
-      });
-    } else {
-      const def = codex.models.find((m) => m.isDefault);
-      options.push({
-        value: key("codex", null),
-        label: def ? `Default (${def.label})` : "Default model",
-        group: "OpenAI",
-      });
-      for (const m of codex.models) {
-        options.push({ value: key("codex", m.id), label: m.label, group: "OpenAI" });
-      }
-    }
-  }
-  return options;
-}
-
 export function Composer({
   chatId,
   contextPercent,
@@ -108,6 +37,7 @@ export function Composer({
   runtime = "claude-code",
   locked = false,
   onRuntimeChange,
+  initialChoice,
 }: {
   chatId: string;
   contextPercent: number | null;
@@ -120,27 +50,35 @@ export function Composer({
   locked?: boolean;
   /** An OpenAI/Claude model was picked in an empty chat of the other family. */
   onRuntimeChange?: (runtime: Runtime) => void;
+  /** The model to start on (the chat's last one, or the defaults). */
+  initialChoice?: Choice;
 }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
   const [mode, setMode] = useState<AgentMode>("agent");
-  const [choice, setChoice] = useState<{
-    runtime: Runtime;
-    model: string | null;
-    connection: Connection;
-  }>({ runtime, model: null, connection: "subscription" });
-  // The chat's family changed elsewhere (loaded, or switched): its default model.
+  const start = initialChoice ?? { runtime, model: null, connection: null };
+  const [choice, setChoice] = useState<Choice>(start);
+  // Once the user picks a model here, a changed starting choice (the chat
+  // switching family because of that pick) mustn't override it.
+  const picked = useRef(false);
+  // A different starting choice (the chat loaded, or the defaults changed).
+  const startKey = choiceKey(start);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed by startKey
   useEffect(() => {
-    setChoice((c) =>
-      c.runtime === runtime ? c : { runtime, model: null, connection: "subscription" },
-    );
+    if (!picked.current) setChoice(start);
+  }, [startKey]);
+  // The chat's family changed elsewhere (switched): its default model.
+  useEffect(() => {
+    setChoice((c) => (c.runtime === runtime ? c : { runtime, model: null, connection: null }));
   }, [runtime]);
-  const model = choice.model;
-  const modelOptions = useModelOptions(runtime, locked);
+  const modelOptions = useModelOptions(locked ? runtime : undefined);
   function pickModel(value: string) {
-    const [r, m, c] = value.split("|") as [Runtime, string, Connection | undefined];
-    setChoice({ runtime: r, model: m || null, connection: c ?? "subscription" });
-    if (r !== runtime) onRuntimeChange?.(r);
+    if (value === SIGN_IN) return;
+    const c = parseChoice(value);
+    if (!c) return;
+    picked.current = true;
+    setChoice(c);
+    if (c.runtime !== runtime) onRuntimeChange?.(c.runtime);
   }
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashClosed, setSlashClosed] = useState(false);
@@ -194,7 +132,7 @@ export function Composer({
   function send() {
     if (!canSend || sending.current) return;
     sending.current = true;
-    onSend(text.trim(), images, { model, mode, connection: choice.connection });
+    onSend(text.trim(), images, toSendOptions(choice, mode));
     setText("");
     setImages([]);
     count.current = 0;
@@ -337,7 +275,7 @@ export function Composer({
         {contextPercent !== null && <span className="text-muted">{contextPercent}% context</span>}
         <MenuButton
           label="Model"
-          value={key(choice.runtime, choice.model, choice.connection)}
+          value={choiceKey(choice)}
           options={modelOptions}
           onChange={pickModel}
         />

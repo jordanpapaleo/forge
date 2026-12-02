@@ -23,13 +23,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::connections::{self, ApiStyle};
 use crate::env;
 use crate::events::{Attachment, ForgeEvent};
-use crate::gateway::{self, Connection};
 use crate::runtime::claude::driver::ClaudeDriver;
 use crate::runtime::claude::launch::{self, AgentMode, LaunchSpec, SessionMode};
 use crate::runtime::codex::driver::CodexDriver;
 use crate::runtime::AgentDriver;
+use crate::secrets::{MemorySecrets, Secrets};
 use crate::store::{Chat, ChatStatus, Store, StoredEvent};
 
 const STDERR_TAIL: usize = 2000;
@@ -51,10 +52,10 @@ pub trait Sink: Send + Sync {
 pub struct SendOptions {
     pub model: Option<String>,
     pub mode: AgentMode,
-    /// Where the model runs: the user's Claude login, or the AI gateway.
-    /// Only Claude Code chats use it; Codex has its own sign-in.
+    /// The model connection to run on (`connections::Connection` id); `None`
+    /// is the agent's own login.
     #[serde(default)]
-    pub connection: Connection,
+    pub connection: Option<String>,
 }
 
 struct Proc {
@@ -165,6 +166,8 @@ struct Inner {
     procs: Mutex<HashMap<String, Arc<Proc>>>,
     /// (~/.agents, ~/.claude, plugin output folder) when Forge loads ~/.agents.
     agents_config: Option<(PathBuf, PathBuf, PathBuf)>,
+    /// Connection keys (the Keychain in the app).
+    secrets: Arc<dyn Secrets>,
 }
 
 pub struct Supervisor {
@@ -184,6 +187,7 @@ impl Supervisor {
                 idle_timeout: Duration::from_secs(600),
                 procs: Mutex::new(HashMap::new()),
                 agents_config: None,
+                secrets: Arc::new(MemorySecrets::default()),
             }),
         }
     }
@@ -226,6 +230,12 @@ impl Supervisor {
         self
     }
 
+    /// Where connection keys come from (the Keychain in the app).
+    pub fn with_secrets(mut self, secrets: Arc<dyn Secrets>) -> Self {
+        self.inner_mut().secrets = secrets;
+        self
+    }
+
     pub fn with_idle_timeout(mut self, timeout: Duration) -> Self {
         self.inner_mut().idle_timeout = timeout;
         self
@@ -248,7 +258,15 @@ impl Supervisor {
             attachments: attachments.clone(),
         };
         let proc = match self.process_for(chat_id, &opts) {
-            Ok(p) => p,
+            Ok(p) => {
+                // Reopening the chat offers the same model again.
+                let _ = inner.store.set_chat_choice(
+                    chat_id,
+                    opts.model.as_deref(),
+                    opts.connection.as_deref(),
+                );
+                p
+            }
             Err(message) => {
                 // The message is still recorded, so it is never lost.
                 inner.record(chat_id, vec![user(false)]);
@@ -431,7 +449,38 @@ impl Supervisor {
             ));
         }
         let path_env = inner.path_env.clone().unwrap_or_else(env::login_path);
-        let model = opts.model.clone().or(workspace.model_override.clone());
+        // The workspace's default model is resolved by the UI into `opts`.
+        let model = opts.model.clone();
+        let connection = match &opts.connection {
+            None => None,
+            Some(id) => {
+                let c = connections::get(&inner.store, id)
+                    .ok_or("That connection was removed. Pick another model.")?;
+                match (c.style, chat.runtime == "codex") {
+                    (ApiStyle::Anthropic, true) => {
+                        return Err(format!(
+                            "{} uses the Anthropic API, so it runs in Claude chats.",
+                            c.name
+                        ))
+                    }
+                    (ApiStyle::Openai, false) => {
+                        return Err(format!(
+                            "{} uses the OpenAI API, so it runs in OpenAI chats.",
+                            c.name
+                        ))
+                    }
+                    _ => {}
+                }
+                let key = inner.secrets.get(&c.id);
+                if c.sign_in != connections::SignIn::None && key.is_none() {
+                    return Err(format!(
+                        "{} needs its API key. Add it in Settings › Models.",
+                        c.name
+                    ));
+                }
+                Some((c, key))
+            }
+        };
         let (mut command, driver, label): (Command, Box<dyn AgentDriver>, &'static str) =
             if chat.runtime == "codex" {
                 let codex = match &inner.codex_path {
@@ -439,6 +488,9 @@ impl Supervisor {
                     None => crate::runtime::codex::launch::preflight(&path_env)?,
                 };
                 let mut cmd = Command::new(&codex);
+                if let Some((c, _)) = &connection {
+                    cmd.args(connections::codex_args(c, model.as_deref()));
+                }
                 cmd.arg("app-server");
                 let folders: Vec<(PathBuf, bool)> = workspace
                     .folders
@@ -452,7 +504,7 @@ impl Supervisor {
                 let start = crate::runtime::codex::launch::codex_start(
                     &folders,
                     chat.runtime_session_id.clone(),
-                    model,
+                    model.clone(),
                     opts.mode,
                     agents_md,
                 );
@@ -482,7 +534,7 @@ impl Supervisor {
                         .map(|f| f.path.clone())
                         .collect(),
                     session,
-                    model,
+                    model: model.clone(),
                     mode: opts.mode,
                     plugin_dirs: Vec::new(),
                     system_prompt_file: None,
@@ -501,17 +553,11 @@ impl Supervisor {
                 cmd.args(launch::claude_args(&spec));
                 (cmd, Box::new(ClaudeDriver::new()), "Claude Code")
             };
-        // The gateway's variables go to `claude` only, after the base env so
-        // they win.
-        let connection_env = if chat.runtime == "codex"
-            || opts.connection == Connection::Subscription
-        {
-            Vec::new()
-        } else {
-            let url = gateway::saved_url(&inner.store).ok_or(
-                "The AI gateway isn't set up. Add it in Settings › Models, or pick a model under Claude.",
-            )?;
-            gateway::connection_env(opts.connection, &url)
+        // A connection's variables go after the base env, so they win.
+        let connection_env = match &connection {
+            None => Vec::new(),
+            Some((c, key)) if chat.runtime == "codex" => connections::codex_env(c, key.as_deref()),
+            Some((c, key)) => connections::claude_env(c, key.as_deref(), model.as_deref()),
         };
         let mut child = command
             .current_dir(&primary)

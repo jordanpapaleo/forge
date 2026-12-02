@@ -3,10 +3,12 @@
 import { Icon } from "@iconify/react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
+import { useModelOptions } from "../../lib/model-options";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { basename } from "../layout/LeftColumn";
+import { MenuButton } from "../menu/MenuButton";
 
 interface DraftFolder {
   path: string;
@@ -25,6 +27,8 @@ export function NewWorkspaceDialog() {
   );
   const [devCommand, setDevCommand] = useState(editing?.devCommand ?? "");
   const [requireSigned, setRequireSigned] = useState(editing?.requireSigned ?? false);
+  const [modelOverride, setModelOverride] = useState(editing?.modelOverride ?? "");
+  const modelOptions = useModelOptions().filter((o) => !o.onSelect);
   const [busy, setBusy] = useState(false);
 
   async function addFolders() {
@@ -49,7 +53,7 @@ export function NewWorkspaceDialog() {
       const input = {
         name: name.trim(),
         folders: folders.map((f) => ({ path: f.path, readOnly: f.readOnly })),
-        modelOverride: editing?.modelOverride ?? null,
+        modelOverride: modelOverride || null,
         devCommand: devCommand.trim() || null,
         requireSigned,
       };
@@ -154,6 +158,18 @@ export function NewWorkspaceDialog() {
           <span className="text-[12px] text-muted">
             Runs in the primary folder from the Terminal tab's "Start dev server".
           </span>
+        </div>
+        <div className="flex flex-col gap-1 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="font-medium">Model</span>
+            <MenuButton<string>
+              label="Default model"
+              value={modelOverride}
+              options={[{ value: "", label: "App default" }, ...modelOptions]}
+              onChange={setModelOverride}
+            />
+          </div>
+          <span className="text-[12px] text-muted">New chats in this workspace start on it.</span>
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input

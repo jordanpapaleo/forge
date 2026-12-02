@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useUIStore } from "../../store/ui";
 import { type UpdatesResult, useUpdatesStore } from "../../store/updates";
 
 function resultText(result: UpdatesResult): string {
@@ -38,6 +39,16 @@ export function GeneralTab() {
         ) : (
           <p className="text-muted">{resultText(result)}</p>
         ))}
+      <div className="flex items-center justify-between gap-3 border-t border-subtle pt-3">
+        <span>First-run setup</span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => useUIStore.getState().openSetup()}
+        >
+          Run first-run setup again
+        </button>
+      </div>
       {result?.status === "update-available" && (
         <button
           type="button"

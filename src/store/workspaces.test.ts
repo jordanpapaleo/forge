@@ -139,8 +139,8 @@ it("updateWorkspace replaces the workspace with the saved one", async () => {
   expect(useWorkspacesStore.getState().workspaces[0].name).toBe("RFL");
 });
 
-it("createChat uses the default model family for new chats", async () => {
-  useSettingsStore.setState({ defaultRuntime: "codex" });
+it("createChat uses the default model's family for new chats", async () => {
+  useSettingsStore.setState({ defaultModel: "codex|gpt-x|" });
   useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: { w1: [] } });
   handle("chat_create", () => chat({ id: "c5", title: "New chat" }));
   handle("chat_set_runtime", () => chat({ id: "c5", title: "New chat", runtime: "codex" }));
@@ -150,5 +150,17 @@ it("createChat uses the default model family for new chats", async () => {
     args: { chatId: "c5", runtime: "codex" },
   });
   expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].runtime).toBe("codex");
-  useSettingsStore.setState({ defaultRuntime: "claude-code" });
+  useSettingsStore.setState({ defaultModel: "claude-code||" });
+});
+
+it("a workspace's default model wins over the app's for new chats", async () => {
+  useSettingsStore.setState({ defaultModel: "claude-code||" });
+  useWorkspacesStore.setState({
+    workspaces: [workspace({ modelOverride: "codex||xai" })],
+    chatsByWorkspace: { w1: [] },
+  });
+  handle("chat_create", () => chat({ id: "c6", title: "New chat" }));
+  handle("chat_set_runtime", () => chat({ id: "c6", title: "New chat", runtime: "codex" }));
+  await useWorkspacesStore.getState().createChat("w1");
+  expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].runtime).toBe("codex");
 });

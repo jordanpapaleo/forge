@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/001_init.sql"),
     include_str!("../../migrations/002_chat_events.sql"),
     include_str!("../../migrations/003_git_github.sql"),
+    include_str!("../../migrations/004_chat_connection.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

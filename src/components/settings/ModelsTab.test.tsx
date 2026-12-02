@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCodexStore } from "../../store/codex";
+import { useConnectionsStore } from "../../store/connections";
+import { useSettingsStore } from "../../store/settings";
 import { backend, handle } from "../../test/backend";
 import { ModelsTab } from "./ModelsTab";
 
@@ -19,6 +21,9 @@ beforeEach(() => {
   useCodexStore.setState({ status: null, signingIn: false });
   handle("codex_status", () => codexSignedIn);
   handle("settings_get", () => null);
+  handle("connections_list", () => []);
+  useConnectionsStore.setState({ views: [], checks: {}, loaded: false });
+  useSettingsStore.setState({ defaultModel: "claude-code||" });
 });
 
 const base = {
@@ -139,15 +144,19 @@ describe("OpenAI (Codex)", () => {
   });
 });
 
-it("sets the model family for new chats", async () => {
+it("sets the model new chats use", async () => {
   handle("claude_status", () => base);
   handle("settings_set", () => null);
   render(<ModelsTab />);
-  await userEvent.click(await screen.findByRole("button", { name: "New chats use: Claude" }));
-  await userEvent.click(screen.getByRole("menuitemradio", { name: "OpenAI" }));
+  await userEvent.click(
+    await screen.findByRole("button", { name: "New chats use: Default model" }),
+  );
+  await userEvent.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5.5" }));
   expect(backend.calls).toContainEqual({
     cmd: "settings_set",
-    args: { key: "defaultRuntime", value: "codex" },
+    args: { key: "defaultModel", value: "claude-code|claude-sonnet-5-5|" },
   });
-  expect(screen.getByRole("button", { name: "New chats use: OpenAI" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "New chats use: Claude Sonnet 5.5" }),
+  ).toBeInTheDocument();
 });

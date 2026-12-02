@@ -4,6 +4,7 @@
  */
 import { create } from "zustand";
 import { api } from "../lib/api";
+import { CLAUDE_DEFAULT, choiceKey, parseChoice } from "../lib/models";
 
 export const CHAT_SIZE = { min: 12, max: 18, initial: 14 };
 export const TERMINAL_SIZE = { min: 10, max: 18, initial: 13 };
@@ -18,12 +19,10 @@ function apply(s: { chatTextSize: number; monoFont: string; terminalTextSize: nu
   root.setProperty("--mono-font", `"${s.monoFont}", ui-monospace, monospace`);
 }
 
-/** Which agent new chats use: Claude Code or Codex (OpenAI). */
-export type Runtime = "claude-code" | "codex";
-
 interface SettingsStore {
-  defaultRuntime: Runtime;
-  setDefaultRuntime: (runtime: Runtime) => Promise<void>;
+  /** The model new chats start on, as a choice key (`lib/models.ts`). */
+  defaultModel: string;
+  setDefaultModel: (key: string) => Promise<void>;
   chatTextSize: number;
   monoFont: string;
   terminalTextSize: number;
@@ -45,20 +44,23 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
     await api.settingsSet(key, value);
   };
   return {
-    defaultRuntime: "claude-code",
-    setDefaultRuntime: (runtime) => save({ defaultRuntime: runtime }, "defaultRuntime", runtime),
+    defaultModel: choiceKey(CLAUDE_DEFAULT),
+    setDefaultModel: (key) => save({ defaultModel: key }, "defaultModel", key),
     chatTextSize: CHAT_SIZE.initial,
     monoFont: MONO_FONTS[0],
     terminalTextSize: TERMINAL_SIZE.initial,
     load: async () => {
-      const [chat, mono, terminal, runtime] = await Promise.all([
+      const [chat, mono, terminal, model, runtime] = await Promise.all([
         api.settingsGet("chatTextSize"),
         api.settingsGet("monoFont"),
         api.settingsGet("terminalTextSize"),
+        api.settingsGet("defaultModel"),
         api.settingsGet("defaultRuntime"),
       ]);
+      // Before v0.3, only the agent was saved (`defaultRuntime`).
+      const choice = parseChoice(model) ?? parseChoice(runtime) ?? CLAUDE_DEFAULT;
       set({
-        defaultRuntime: runtime === "codex" ? "codex" : "claude-code",
+        defaultModel: choiceKey(choice),
         chatTextSize: parseSize(chat, CHAT_SIZE),
         monoFont: mono && (MONO_FONTS as readonly string[]).includes(mono) ? mono : MONO_FONTS[0],
         terminalTextSize: parseSize(terminal, TERMINAL_SIZE),

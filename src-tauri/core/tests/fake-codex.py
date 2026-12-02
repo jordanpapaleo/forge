@@ -16,7 +16,7 @@ with open(os.environ["FAKE_ARGS"], "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\n")
 if os.environ.get("FAKE_ENV"):
     with open(os.environ["FAKE_ENV"], "a") as f:
-        f.write("BASE=%s KEY=%s\n" % (os.environ.get("ANTHROPIC_BASE_URL", "unset"), os.environ.get("ANTHROPIC_API_KEY", "unset")))
+        f.write("BASE=%s KEY=%s PROVIDER_KEY=%s\n" % (os.environ.get("ANTHROPIC_BASE_URL", "unset"), os.environ.get("ANTHROPIC_API_KEY", "unset"), os.environ.get("FORGE_PROVIDER_API_KEY", "unset")))
 mode = os.environ.get("FAKE_MODE", "replay")
 if mode == "exit-at-once":
     sys.stderr.write("error: unrecognized subcommand 'app-server'\n")
