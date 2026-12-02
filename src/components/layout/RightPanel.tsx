@@ -14,12 +14,12 @@ import { TerminalTab } from "../panel/TerminalTab";
 import { UsageTab } from "../panel/UsageTab";
 
 const TABS: { id: RightTab; label: string }[] = [
-  { id: "changes", label: "Changes" },
   { id: "terminal", label: "Terminal" },
-  { id: "browser", label: "Browser" },
-  { id: "pr", label: "PR" },
   { id: "files", label: "Files" },
+  { id: "browser", label: "Browser" },
   { id: "usage", label: "Usage" },
+  { id: "changes", label: "Changes" },
+  { id: "pr", label: "PR" },
 ];
 
 /** "workspace · chat title" for the tab bar tooltip (W6.8). */

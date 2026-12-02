@@ -21,7 +21,7 @@ it("has the six tabs in order", () => {
     within(bar)
       .getAllByRole("tab")
       .map((t) => t.textContent),
-  ).toEqual(["Changes", "Terminal", "Browser", "PR", "Files", "Usage"]);
+  ).toEqual(["Terminal", "Files", "Browser", "Usage", "Changes", "PR"]);
 });
 
 it("selecting a tab is remembered for the current workspace", async () => {
