@@ -1,13 +1,15 @@
 // Changes (W9): uncommitted changes per workspace folder, a diff for the
 // selected file, files this chat edited marked, and Commit & Push per folder.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ChangeStatus } from "../../bindings/ChangeStatus";
 import type { FolderChangesView } from "../../bindings/FolderChangesView";
 import { api } from "../../lib/api";
+import { type ReviewRuntime, reviewLabel, startReview } from "../../lib/review";
 import { emitRefresh } from "../../lib/scoped-query";
 import { useChatStore } from "../../store/chat";
 import { reportError, useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
+import { ContextMenu } from "../menu/ContextMenu";
 import { DiffView } from "./DiffView";
 
 const LETTER: Record<ChangeStatus, string> = {
@@ -122,6 +124,7 @@ function FolderSection({
           </span>
         )}
         <span className="flex-1" />
+        {changes.isRepo && <ReviewMenu folderId={folder.folderId} />}
         {added > 0 && <span className="text-success">+{added}</span>}
         {removed > 0 && <span className="text-error">−{removed}</span>}
       </div>
@@ -197,6 +200,50 @@ function FolderSection({
         </p>
       )}
     </section>
+  );
+}
+
+/** Review this folder's branch with either model family. */
+function ReviewMenu({ folderId }: { folderId: string }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const entry = useUIStore((s) => s.history[s.index]);
+  if (entry.view === "home") return null;
+  const review = (runtime: ReviewRuntime) =>
+    startReview({
+      workspaceId: entry.workspaceId,
+      fromChatId: entry.view === "chat" ? entry.chatId : undefined,
+      folderId,
+      runtime,
+    });
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        aria-label="Review changes"
+        aria-haspopup="menu"
+        className="rounded px-1.5 py-0.5 text-[11px] hover:bg-base-200"
+        onClick={() => {
+          const r = ref.current?.getBoundingClientRect();
+          setAt({ x: r?.left ?? 0, y: (r?.bottom ?? 0) + 4 });
+        }}
+      >
+        Review
+      </button>
+      {at && (
+        <ContextMenu
+          x={at.x}
+          y={at.y}
+          onClose={() => setAt(null)}
+          items={(["claude-code", "codex"] as const).map((r) => ({
+            kind: "action" as const,
+            label: reviewLabel(r),
+            onClick: () => review(r),
+          }))}
+        />
+      )}
+    </>
   );
 }
 

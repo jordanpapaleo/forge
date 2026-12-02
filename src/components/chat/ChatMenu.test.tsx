@@ -50,8 +50,16 @@ it("lists the chat actions", async () => {
     "Skills & MCP servers",
     "Usage & cost",
     "Open in VS Code",
+    "Review with OpenAI…",
     "Delete chat…",
   ]);
+});
+
+it("an OpenAI chat offers a review by Claude", async () => {
+  useWorkspacesStore.setState({ chatsByWorkspace: { w1: [chat({ runtime: "codex" })] } });
+  render(<ChatMenu chatId="c1" />);
+  await userEvent.click(screen.getByRole("button", { name: "Chat menu" }));
+  expect(screen.getByRole("menuitem", { name: "Review with Claude…" })).toBeInTheDocument();
 });
 
 it("Usage & cost opens the Usage tab", async () => {

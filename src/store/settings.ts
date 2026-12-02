@@ -18,7 +18,12 @@ function apply(s: { chatTextSize: number; monoFont: string; terminalTextSize: nu
   root.setProperty("--mono-font", `"${s.monoFont}", ui-monospace, monospace`);
 }
 
+/** Which agent new chats use: Claude Code or Codex (OpenAI). */
+export type Runtime = "claude-code" | "codex";
+
 interface SettingsStore {
+  defaultRuntime: Runtime;
+  setDefaultRuntime: (runtime: Runtime) => Promise<void>;
   chatTextSize: number;
   monoFont: string;
   terminalTextSize: number;
@@ -40,16 +45,20 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
     await api.settingsSet(key, value);
   };
   return {
+    defaultRuntime: "claude-code",
+    setDefaultRuntime: (runtime) => save({ defaultRuntime: runtime }, "defaultRuntime", runtime),
     chatTextSize: CHAT_SIZE.initial,
     monoFont: MONO_FONTS[0],
     terminalTextSize: TERMINAL_SIZE.initial,
     load: async () => {
-      const [chat, mono, terminal] = await Promise.all([
+      const [chat, mono, terminal, runtime] = await Promise.all([
         api.settingsGet("chatTextSize"),
         api.settingsGet("monoFont"),
         api.settingsGet("terminalTextSize"),
+        api.settingsGet("defaultRuntime"),
       ]);
       set({
+        defaultRuntime: runtime === "codex" ? "codex" : "claude-code",
         chatTextSize: parseSize(chat, CHAT_SIZE),
         monoFont: mono && (MONO_FONTS as readonly string[]).includes(mono) ? mono : MONO_FONTS[0],
         terminalTextSize: parseSize(terminal, TERMINAL_SIZE),

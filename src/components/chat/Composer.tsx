@@ -2,14 +2,16 @@
 // context meter and Send. Enter sends, Shift+Enter makes a new line.
 import { Icon } from "@iconify/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentMode } from "../../bindings/AgentMode";
 import type { Attachment } from "../../bindings/Attachment";
 import type { SendOptions } from "../../bindings/SendOptions";
 import { api } from "../../lib/api";
 import { filterSlash, type SlashItem } from "../../lib/slash";
+import { useCodexStore } from "../../store/codex";
 import { reportError, useToastStore } from "../../store/toast";
-import { MenuButton } from "../menu/MenuButton";
+import { useUIStore } from "../../store/ui";
+import { MenuButton, type MenuOption } from "../menu/MenuButton";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -35,22 +37,86 @@ function warn(message: string) {
 
 const MAX_SLASH = 8;
 
+type Runtime = "claude-code" | "codex";
+const SIGN_IN = "sign-in";
+const key = (runtime: string, model: string | null) => `${runtime}|${model ?? ""}`;
+
+/** The model menu: Claude and OpenAI groups (only the chat's own once it has started). */
+function useModelOptions(runtime: Runtime, locked: boolean): MenuOption<string>[] {
+  const codex = useCodexStore((s) => s.status);
+  const load = useCodexStore((s) => s.load);
+  const openSettings = useUIStore((s) => s.openSettings);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const options: MenuOption<string>[] = [];
+  if (!locked || runtime === "claude-code") {
+    for (const m of MODELS) {
+      options.push({ value: key("claude-code", m.id), label: m.label, group: "Claude" });
+    }
+  }
+  if ((!locked || runtime === "codex") && codex) {
+    if (!codex.installed || !codex.signedIn) {
+      options.push({
+        value: SIGN_IN,
+        label: "Sign in with ChatGPT…",
+        group: "OpenAI",
+        onSelect: () => openSettings("models"),
+      });
+    } else {
+      const def = codex.models.find((m) => m.isDefault);
+      options.push({
+        value: key("codex", null),
+        label: def ? `Default (${def.label})` : "Default model",
+        group: "OpenAI",
+      });
+      for (const m of codex.models) {
+        options.push({ value: key("codex", m.id), label: m.label, group: "OpenAI" });
+      }
+    }
+  }
+  return options;
+}
+
 export function Composer({
   chatId,
   contextPercent,
   onSend,
   slashItems = [],
+  runtime = "claude-code",
+  locked = false,
+  onRuntimeChange,
 }: {
   chatId: string;
   contextPercent: number | null;
   onSend: (text: string, attachments: Attachment[], options: SendOptions) => void;
   /** What the `/` menu offers. */
   slashItems?: SlashItem[];
+  /** The chat's agent: Claude Code or Codex (OpenAI). */
+  runtime?: Runtime;
+  /** The chat has started, so it can't switch model family. */
+  locked?: boolean;
+  /** An OpenAI/Claude model was picked in an empty chat of the other family. */
+  onRuntimeChange?: (runtime: Runtime) => void;
 }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
   const [mode, setMode] = useState<AgentMode>("agent");
-  const [model, setModel] = useState<string | null>(null);
+  const [choice, setChoice] = useState<{ runtime: Runtime; model: string | null }>({
+    runtime,
+    model: null,
+  });
+  // The chat's family changed elsewhere (loaded, or switched): its default model.
+  useEffect(() => {
+    setChoice((c) => (c.runtime === runtime ? c : { runtime, model: null }));
+  }, [runtime]);
+  const model = choice.model;
+  const modelOptions = useModelOptions(runtime, locked);
+  function pickModel(value: string) {
+    const [r, m] = value.split("|") as [Runtime, string];
+    setChoice({ runtime: r, model: m || null });
+    if (r !== runtime) onRuntimeChange?.(r);
+  }
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashClosed, setSlashClosed] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -246,9 +312,9 @@ export function Composer({
         {contextPercent !== null && <span className="text-muted">{contextPercent}% context</span>}
         <MenuButton
           label="Model"
-          value={model}
-          options={MODELS.map((m) => ({ value: m.id, label: m.label }))}
-          onChange={setModel}
+          value={key(choice.runtime, choice.model)}
+          options={modelOptions}
+          onChange={pickModel}
         />
         <button
           type="button"

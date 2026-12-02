@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useChatStore } from "../../store/chat";
+import { useCodexStore } from "../../store/codex";
+import { useWorkspacesStore } from "../../store/workspaces";
 import { backend, handle } from "../../test/backend";
+import { chat as chatFixture } from "../../test/fixtures";
 import { ChatView } from "./ChatView";
 
 beforeEach(() => {
@@ -96,4 +99,28 @@ it("shows the session's model and skill count", async () => {
     }),
   );
   expect(screen.getByText(/Claude Code · claude-opus-5-5 · 3 skills · 1 MCP/)).toBeInTheDocument();
+});
+
+it("switching an empty chat to an OpenAI model saves its runtime", async () => {
+  useWorkspacesStore.setState({ chatsByWorkspace: { w1: [chatFixture({ id: "c1" })] } });
+  useCodexStore.setState({
+    status: {
+      installed: true,
+      version: "1",
+      signedIn: true,
+      plan: "plus",
+      models: [{ id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true }],
+    },
+  });
+  handle("chat_set_runtime", () => chatFixture({ id: "c1", runtime: "codex" }));
+  render(<ChatView chatId="c1" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Model: Default model" }));
+  await userEvent.click(screen.getByRole("menuitemradio", { name: "GPT-6.2-Sol" }));
+  await waitFor(() =>
+    expect(backend.calls).toContainEqual({
+      cmd: "chat_set_runtime",
+      args: { chatId: "c1", runtime: "codex" },
+    }),
+  );
+  expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].runtime).toBe("codex");
 });

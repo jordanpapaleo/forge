@@ -239,3 +239,11 @@ describe("signing", () => {
     );
   });
 });
+
+it("each folder offers a review by either model family", async () => {
+  render(<ChangesTab folders={folders} />);
+  const section = screen.getAllByRole("region")[0];
+  await userEvent.click(within(section).getByRole("button", { name: "Review changes" }));
+  expect(screen.getByRole("menuitem", { name: "Review with Claude…" })).toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "Review with OpenAI…" })).toBeInTheDocument();
+});

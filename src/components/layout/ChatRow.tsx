@@ -72,6 +72,16 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
       >
         <ChatStatusSlot chat={chat} />
         <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+        {chat.runtime === "codex" && (
+          <span
+            role="img"
+            aria-label="Runtime: OpenAI"
+            title="OpenAI model (Codex)"
+            className="shrink-0 rounded bg-base-300 px-1 text-[10px] text-muted"
+          >
+            OpenAI
+          </span>
+        )}
         {chat.prNumber !== null && (
           <span
             title={`Pull request #${chat.prNumber} (${chat.prState ?? "open"})`}

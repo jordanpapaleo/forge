@@ -10,6 +10,7 @@ import type { Turn } from "../../lib/turns";
 import { contextPercent, summarizeUsage } from "../../lib/usage";
 import { useChatStore } from "../../store/chat";
 import { reportError } from "../../store/toast";
+import { useWorkspacesStore } from "../../store/workspaces";
 import { AgentTurn } from "./AgentTurn";
 import { ChatMenu } from "./ChatMenu";
 import { Composer } from "./Composer";
@@ -58,6 +59,20 @@ export function ChatView({ chatId }: { chatId: string }) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [running, chatId, stop]);
+
+  // The chat's row (runtime, session) from the workspace list.
+  const record = useWorkspacesStore((s) =>
+    Object.values(s.chatsByWorkspace)
+      .flat()
+      .find((c) => c.id === chatId),
+  );
+
+  function switchRuntime(runtime: string) {
+    api
+      .chatSetRuntime(chatId, runtime)
+      .then((c) => useWorkspacesStore.getState().upsertChat(c))
+      .catch((e) => reportError("Couldn't switch the model family", e));
+  }
 
   function doSend(text: string, attachments: Attachment[], options: SendOptions) {
     lastOptions.current = options;
@@ -125,7 +140,15 @@ export function ChatView({ chatId }: { chatId: string }) {
             </button>
           </div>
         )}
-        <Composer chatId={chatId} contextPercent={contextPct} onSend={doSend} slashItems={slash} />
+        <Composer
+          chatId={chatId}
+          contextPercent={contextPct}
+          onSend={doSend}
+          slashItems={slash}
+          runtime={record?.runtime === "codex" ? "codex" : "claude-code"}
+          locked={turns.length > 0 || Boolean(record?.runtimeSessionId)}
+          onRuntimeChange={switchRuntime}
+        />
       </div>
     </div>
   );

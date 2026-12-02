@@ -11,10 +11,19 @@ struct Collector {
     events: Mutex<Vec<(String, StoredEvent)>>,
     chats: Mutex<Vec<Chat>>,
     cv: Condvar,
+    /// Delay recording user messages (widens send()'s race windows).
+    slow_user_messages: std::sync::atomic::AtomicBool,
 }
 
 impl Sink for Collector {
     fn event(&self, chat_id: &str, event: &StoredEvent) {
+        if matches!(event.event, ForgeEvent::UserMessage { .. })
+            && self
+                .slow_user_messages
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            std::thread::sleep(Duration::from_millis(150));
+        }
         self.events
             .lock()
             .unwrap()
@@ -128,6 +137,30 @@ impl Env {
         std::fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
     }
 
+    /// A Codex chat driven by `fake-codex.py` replaying a Codex fixture.
+    fn codex(mode: &str) -> Env {
+        let env = Self::new(mode, "simple_read.jsonl");
+        env.store.set_chat_runtime(&env.chat.id, "codex").unwrap();
+        let manifest = env!("CARGO_MANIFEST_DIR");
+        let d = env.dir.path();
+        let sup = Supervisor::new(env.store.clone(), env.sink.clone())
+            .with_codex_path(PathBuf::from(format!("{manifest}/tests/fake-codex.py")))
+            .with_env(vec![
+                ("FAKE_MODE".into(), mode.into()),
+                (
+                    "FAKE_CODEX_FIXTURE".into(),
+                    format!("{manifest}/tests/fixtures/codex/edit-and-run.jsonl"),
+                ),
+                ("FAKE_ARGS".into(), d.join("args.log").display().to_string()),
+                (
+                    "FAKE_STDIN".into(),
+                    d.join("stdin.log").display().to_string(),
+                ),
+                ("FAKE_BGPID".into(), d.join("bg.pid").display().to_string()),
+            ]);
+        Env { sup, ..env }
+    }
+
     fn send(&self, text: &str) {
         self.sup
             .send(&self.chat.id, text, vec![], SendOptions::default())
@@ -140,6 +173,8 @@ fn replaying_a_turn_stores_events_and_ends_idle() {
     let env = Env::new("replay", "simple_read.jsonl");
     env.send("read the readme");
     env.sink.wait_for("turn end", |e| turns(e) == 1);
+    // The status is saved just after the turn's events are delivered.
+    wait_status(&env, ChatStatus::Idle);
     let stored = env.store.list_events(&env.chat.id, None).unwrap();
     assert!(matches!(
         stored[0].event,
@@ -528,4 +563,187 @@ fn close_idle_chats_restarts_only_idle_processes() {
     wait_status(&idle, ChatStatus::Idle);
     assert_eq!(idle.sup.close_idle_chats(), 1);
     assert!(idle.sup.child_pids().is_empty());
+}
+
+#[test]
+fn codex_first_send_saves_the_thread_and_finishes_the_turn() {
+    let env = Env::codex("replay");
+    env.send("edit something");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    wait_status(&env, ChatStatus::Idle);
+    let chat = env.store.get_chat(&env.chat.id).unwrap();
+    assert_eq!(chat.runtime_session_id.as_deref(), Some("thread-fake-1"));
+    let kinds = env.sink.kinds();
+    assert!(kinds.contains(&"textDone".to_string()), "{kinds:?}");
+    assert!(env.file("args.log").starts_with("app-server"));
+}
+
+#[test]
+fn codex_new_process_resumes_the_saved_thread() {
+    let env = Env::codex("replay");
+    env.send("one");
+    env.sink.wait_for("first turn", |e| turns(e) == 1);
+    env.sup.close_chat(&env.chat.id);
+    env.send("two");
+    env.sink.wait_for("second turn", |e| turns(e) == 2);
+    let stdin = env.file("stdin.log");
+    assert!(stdin.contains("\"thread/resume\""), "{stdin}");
+    assert!(stdin.contains("thread-fake-1"));
+}
+
+#[test]
+fn codex_stop_interrupts_and_the_process_stays_up() {
+    let env = Env::codex("hang");
+    env.send("long job");
+    env.sink.wait_for("step", |e| {
+        e.iter()
+            .any(|(_, s)| matches!(s.event, ForgeEvent::StepStarted { .. }))
+    });
+    let pids = env.sup.child_pids();
+    env.sup.stop(&env.chat.id).unwrap();
+    env.sink.wait_for("stopped turn", |e| turns(e) == 1);
+    assert_eq!(find_turns(&env), vec![true]);
+    assert_eq!(env.sup.child_pids(), pids);
+    env.sup.shutdown_all();
+}
+
+#[test]
+fn codex_crash_mid_turn_reports_an_error() {
+    let env = Env::codex("crash");
+    env.send("build");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    wait_status(&env, ChatStatus::Error);
+    let stored = env.store.list_events(&env.chat.id, None).unwrap();
+    assert!(stored.iter().any(|e| matches!(&e.event,
+        ForgeEvent::RuntimeError { message, .. } if message.starts_with("Codex exited") && message.contains("something broke"))));
+}
+
+#[test]
+fn codex_thread_that_cannot_resume_ends_the_turn_with_an_error() {
+    let env = Env::codex("resume-missing");
+    env.store
+        .set_chat_session(&env.chat.id, "old-thread")
+        .unwrap();
+    env.send("hello");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let stored = env.store.list_events(&env.chat.id, None).unwrap();
+    assert!(stored.iter().any(|e| matches!(&e.event,
+        ForgeEvent::RuntimeError { message, retryable: false } if message.contains("can't be resumed"))));
+}
+
+#[test]
+fn missing_codex_records_the_message_and_an_inline_error() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.store.set_chat_runtime(&env.chat.id, "codex").unwrap();
+    let sup = Supervisor::new(env.store.clone(), env.sink.clone()).with_path_env(String::new());
+    sup.send(&env.chat.id, "hello", vec![], SendOptions::default())
+        .unwrap();
+    let events = env.store.list_events(&env.chat.id, None).unwrap();
+    assert!(matches!(&events[1].event,
+        ForgeEvent::RuntimeError { message, .. } if message.contains("brew install codex")));
+    assert!(matches!(events[2].event, ForgeEvent::TurnFinished { .. }));
+}
+
+#[test]
+fn codex_turns_never_leave_the_chat_looking_busy() {
+    // The fake answers instantly, so the turn can finish on the reader thread
+    // while send() is still returning. The next message must not be "queued".
+    for _ in 0..20 {
+        let env = Env::codex("replay");
+        env.send("one");
+        env.sink.wait_for("turn end", |e| turns(e) == 1);
+        wait_status(&env, ChatStatus::Idle);
+        env.send("two");
+        env.sink.wait_for("second turn", |e| turns(e) == 2);
+        let stored = env.store.list_events(&env.chat.id, None).unwrap();
+        let queued: Vec<bool> = stored
+            .iter()
+            .filter_map(|e| match e.event {
+                ForgeEvent::UserMessage { queued, .. } => Some(queued),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(queued, vec![false, false]);
+        env.sup.shutdown_all();
+    }
+}
+
+#[test]
+fn codex_after_a_failed_resume_the_next_message_errors_instead_of_hanging() {
+    let env = Env::codex("resume-missing");
+    env.store
+        .set_chat_session(&env.chat.id, "old-thread")
+        .unwrap();
+    env.send("hello");
+    env.sink.wait_for("first turn", |e| turns(e) == 1);
+    env.send("hello again");
+    env.sink.wait_for("second turn", |e| turns(e) == 2);
+    wait_status(&env, ChatStatus::Error);
+    env.sup.shutdown_all();
+}
+
+#[test]
+fn codex_stop_while_starting_up_ends_the_waiting_turn() {
+    let env = Env::codex("slow-start");
+    env.send("hello");
+    wait_status(&env, ChatStatus::Running);
+    env.sup.stop(&env.chat.id).unwrap();
+    env.sink.wait_for("stopped", |e| turns(e) == 1);
+    assert_eq!(find_turns(&env), vec![true]);
+    wait_status(&env, ChatStatus::Idle);
+    env.sup.shutdown_all();
+}
+
+#[test]
+fn codex_that_exits_at_once_reports_an_error_instead_of_hanging() {
+    let env = Env::codex("replay");
+    let sup = Supervisor::new(env.store.clone(), env.sink.clone())
+        .with_codex_path(PathBuf::from("/usr/bin/false"));
+    for n in 1..=2 {
+        sup.send(&env.chat.id, "hello", vec![], SendOptions::default())
+            .unwrap();
+        env.sink.wait_for("turn end", |e| turns(e) == n);
+        wait_status(&env, ChatStatus::Error);
+    }
+}
+
+#[test]
+fn codex_whose_first_write_fails_is_not_reused() {
+    let env = Env::codex("replay");
+    let manifest = env!("CARGO_MANIFEST_DIR");
+    let sup = Supervisor::new(env.store.clone(), env.sink.clone()).with_codex_path(PathBuf::from(
+        format!("{manifest}/tests/fake-codex-closed-stdin.sh"),
+    ));
+    for n in 1..=2 {
+        sup.send(&env.chat.id, "hello", vec![], SendOptions::default())
+            .unwrap();
+        env.sink.wait_for("turn end", |e| turns(e) == n);
+        wait_status(&env, ChatStatus::Error);
+    }
+    sup.shutdown_all();
+}
+
+#[test]
+fn a_follow_up_never_shows_idle_while_it_runs() {
+    // first-then-hang: the first message finishes at once, the second hangs.
+    for _ in 0..30 {
+        let env = Env::new("first-then-hang", "simple_read.jsonl");
+        env.sink
+            .slow_user_messages
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        env.send("one");
+        env.send("two");
+        env.sink.wait_for("second step", |e| {
+            e.iter()
+                .filter(|(_, s)| matches!(s.event, ForgeEvent::StepStarted { .. }))
+                .count()
+                >= 2
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            env.store.get_chat(&env.chat.id).unwrap().status,
+            ChatStatus::Running
+        );
+        env.sup.shutdown_all();
+    }
 }

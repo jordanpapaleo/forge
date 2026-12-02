@@ -1,12 +1,14 @@
-//! Owns one long-lived `claude` process per active chat.
+//! Owns one long-lived agent process per active chat: `claude` (Claude Code)
+//! or `codex app-server` (OpenAI models), chosen by the chat's runtime.
 //!
-//! Sending records the user's message, then writes a stream-json user line to
-//! the chat's process (spawning it, or resuming its saved session, when
-//! needed). A reader thread turns stdout into `ForgeEvent`s, stores them, and
-//! hands them to the `Sink` (the app emits them to the window). Each message
-//! is one turn; a message sent while a turn runs is queued by Claude Code and
-//! gets its own turn. Processes outlive chat switches; idle ones are reaped
-//! and resumed on the next message.
+//! Sending records the user's message, then writes the runtime's message
+//! lines to the chat's process (spawning it, or resuming its saved session,
+//! when needed). A reader thread feeds stdout to the runtime's `AgentDriver`,
+//! stores the resulting `ForgeEvent`s, hands them to the `Sink` (the app emits
+//! them to the window), and writes the driver's replies back. Each message is
+//! one turn; a message sent while a turn runs is queued (by Claude Code, or by
+//! the Codex driver) and gets its own turn. Processes outlive chat switches;
+//! idle ones are reaped and resumed on the next message.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -17,15 +19,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use base64::Engine;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use ts_rs::TS;
 
 use crate::env;
 use crate::events::{Attachment, ForgeEvent};
+use crate::runtime::claude::driver::ClaudeDriver;
 use crate::runtime::claude::launch::{self, AgentMode, LaunchSpec, SessionMode};
-use crate::runtime::claude::parser::ClaudeStreamParser;
+use crate::runtime::codex::driver::CodexDriver;
+use crate::runtime::AgentDriver;
 use crate::store::{Chat, ChatStatus, Store, StoredEvent};
 
 const STDERR_TAIL: usize = 2000;
@@ -52,13 +55,21 @@ pub struct SendOptions {
 struct Proc {
     child: Mutex<Child>,
     stdin: Mutex<Option<ChildStdin>>,
-    parser: Mutex<ClaudeStreamParser>,
+    driver: Mutex<Box<dyn AgentDriver>>,
+    /// "Claude Code" or "Codex", for messages.
+    label: &'static str,
     /// Turns sent but not yet finished (a queued follow-up counts too).
     pending: AtomicUsize,
     /// Set when Forge ends the process on purpose (quit, idle reap, respawn).
     closed: AtomicBool,
     /// Set once the process's exit has been handled (reader or watcher).
     ended: AtomicBool,
+    /// Set when the process ended with no turn waiting: a later send must
+    /// fail instead of waiting on it.
+    abandoned: AtomicBool,
+    /// Held while a turn is counted and the chat's status changes with it, so
+    /// "count + Running" and "finish + Idle" never interleave.
+    turns: Mutex<()>,
     last_activity: Mutex<Instant>,
     opts: SendOptions,
     pid: u32,
@@ -142,6 +153,7 @@ struct Inner {
     store: Arc<Store>,
     sink: Arc<dyn Sink>,
     claude_path: Option<PathBuf>,
+    codex_path: Option<PathBuf>,
     path_env: Option<String>,
     env: Vec<(String, String)>,
     idle_timeout: Duration,
@@ -161,6 +173,7 @@ impl Supervisor {
                 store,
                 sink,
                 claude_path: None,
+                codex_path: None,
                 path_env: None,
                 env: Vec::new(),
                 idle_timeout: Duration::from_secs(600),
@@ -172,6 +185,12 @@ impl Supervisor {
 
     fn inner_mut(&mut self) -> &mut Inner {
         Arc::get_mut(&mut self.inner).expect("configure the supervisor before use")
+    }
+
+    /// Use a specific `codex` binary (tests use a fake).
+    pub fn with_codex_path(mut self, path: PathBuf) -> Self {
+        self.inner_mut().codex_path = Some(path);
+        self
     }
 
     /// Use a specific `claude` binary (tests use a fake).
@@ -218,43 +237,59 @@ impl Supervisor {
     ) -> Result<(), String> {
         let inner = &self.inner;
         inner.title_new_chat(chat_id, text);
-        let queued = inner
-            .procs
-            .lock()
-            .unwrap()
-            .get(chat_id)
-            .is_some_and(|p| p.busy() && !p.closed.load(Ordering::SeqCst));
-        let line = user_line(text, &attachments);
-        inner.record(
-            chat_id,
-            vec![ForgeEvent::UserMessage {
-                text: text.to_string(),
-                queued,
-                attachments,
-            }],
-        );
-        if !queued {
-            inner.set_status(chat_id, ChatStatus::Running);
-        }
-        let line = match line {
-            Ok(l) => l,
-            Err(message) => {
-                inner.fail_turn(chat_id, message);
-                return Ok(());
-            }
+        let user = |queued: bool| ForgeEvent::UserMessage {
+            text: text.to_string(),
+            queued,
+            attachments: attachments.clone(),
         };
         let proc = match self.process_for(chat_id, &opts) {
             Ok(p) => p,
             Err(message) => {
+                // The message is still recorded, so it is never lost.
+                inner.record(chat_id, vec![user(false)]);
                 inner.fail_turn(chat_id, message);
                 return Ok(());
             }
         };
-        proc.pending.fetch_add(1, Ordering::SeqCst);
+        // Count the turn before the driver sees the message (a runtime can
+        // start, and even finish, a queued turn from the reader thread), and
+        // set Running in the same step as counting.
+        {
+            let _turns = proc.turns.lock().unwrap_or_else(|e| e.into_inner());
+            if proc.abandoned.load(Ordering::SeqCst) {
+                drop(_turns);
+                inner.record(chat_id, vec![user(false)]);
+                inner.fail_turn(
+                    chat_id,
+                    format!("{} stopped before it could start.", proc.label),
+                );
+                return Ok(());
+            }
+            let queued = proc.pending.fetch_add(1, Ordering::SeqCst) > 0;
+            inner.record(chat_id, vec![user(queued)]);
+            if !queued {
+                inner.set_status(chat_id, ChatStatus::Running);
+            }
+        }
         *proc.last_activity.lock().unwrap() = Instant::now();
-        if let Err(e) = proc.write_line(&line) {
-            proc.pending.store(0, Ordering::SeqCst);
-            inner.fail_turn(chat_id, format!("Couldn't reach Claude Code: {e}"));
+        let lines = proc.driver.lock().unwrap().user_message(text, &attachments);
+        let lines = match lines {
+            Ok(l) => l,
+            Err(message) => {
+                {
+                    let _turns = proc.turns.lock().unwrap_or_else(|e| e.into_inner());
+                    proc.finish_turn();
+                }
+                inner.fail_turn(chat_id, message);
+                return Ok(());
+            }
+        };
+        for line in &lines {
+            if let Err(e) = proc.write_line(line) {
+                proc.pending.store(0, Ordering::SeqCst);
+                inner.fail_turn(chat_id, format!("Couldn't reach {}: {e}", proc.label));
+                break;
+            }
         }
         Ok(())
     }
@@ -266,13 +301,15 @@ impl Supervisor {
         if !proc.busy() {
             return Ok(());
         }
-        proc.parser.lock().unwrap().interrupt_requested();
-        proc.write_line(&json!({
-            "type": "control_request",
-            "request_id": uuid::Uuid::new_v4().to_string(),
-            "request": { "subtype": "interrupt" },
-        }))
-        .map_err(|e| e.to_string())
+        let fed = proc.driver.lock().unwrap().interrupt();
+        // Messages still waiting to start end right away.
+        if !fed.events.is_empty() {
+            self.inner.handle(chat_id, &proc, fed.events);
+        }
+        for line in &fed.replies {
+            proc.write_line(line).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// Ends a chat's process (the chat or its workspace is being deleted).
@@ -389,47 +426,77 @@ impl Supervisor {
             ));
         }
         let path_env = inner.path_env.clone().unwrap_or_else(env::login_path);
-        let claude = match &inner.claude_path {
-            Some(p) => p.clone(),
-            None => launch::preflight(&path_env)?,
-        };
-        // The session id is saved only once Claude Code reports the session
-        // (SessionStarted), so a failed start never leaves a dead --resume.
-        let session = match chat.runtime_session_id {
-            Some(id) => SessionMode::Resume(id),
-            None => SessionMode::New(uuid::Uuid::new_v4().to_string()),
-        };
-        let spec = LaunchSpec {
-            primary: primary.clone(),
-            extra_dirs: workspace.folders[1..]
-                .iter()
-                .map(|f| f.path.clone())
-                .collect(),
-            read_only: workspace
-                .folders
-                .iter()
-                .filter(|f| f.read_only)
-                .map(|f| f.path.clone())
-                .collect(),
-            session,
-            model: opts.model.clone().or(workspace.model_override.clone()),
-            mode: opts.mode,
-            plugin_dirs: Vec::new(),
-            system_prompt_file: None,
-        };
-        let mut spec = spec;
-        if let Some((agents_root, claude_root, out)) = &inner.agents_config {
-            // Rebuilt for every new process, so new skills are picked up.
-            let cfg = crate::agents_config::scan(agents_root, claude_root);
-            if let Ok(Some(dir)) = crate::agents_config::build_plugin(&cfg, out) {
-                spec.plugin_dirs.push(dir);
-            }
-            if let Some(md) = cfg.agents_md.filter(|m| !m.imported) {
-                spec.system_prompt_file = Some(md.path);
-            }
-        }
-        let mut child = Command::new(&claude)
-            .args(launch::claude_args(&spec))
+        let model = opts.model.clone().or(workspace.model_override.clone());
+        let (mut command, driver, label): (Command, Box<dyn AgentDriver>, &'static str) =
+            if chat.runtime == "codex" {
+                let codex = match &inner.codex_path {
+                    Some(p) => p.clone(),
+                    None => crate::runtime::codex::launch::preflight(&path_env)?,
+                };
+                let mut cmd = Command::new(&codex);
+                cmd.arg("app-server");
+                let folders: Vec<(PathBuf, bool)> = workspace
+                    .folders
+                    .iter()
+                    .map(|f| (f.path.clone(), f.read_only))
+                    .collect();
+                let agents_md = inner
+                    .agents_config
+                    .as_ref()
+                    .and_then(|(agents_root, _, _)| codex_agents_md(agents_root));
+                let start = crate::runtime::codex::launch::codex_start(
+                    &folders,
+                    chat.runtime_session_id.clone(),
+                    model,
+                    opts.mode,
+                    agents_md,
+                );
+                (cmd, Box::new(CodexDriver::new(start)), "Codex")
+            } else {
+                let claude = match &inner.claude_path {
+                    Some(p) => p.clone(),
+                    None => launch::preflight(&path_env)?,
+                };
+                // The session id is saved only once Claude Code reports the
+                // session (SessionStarted), so a failed start never leaves a
+                // dead --resume.
+                let session = match chat.runtime_session_id {
+                    Some(id) => SessionMode::Resume(id),
+                    None => SessionMode::New(uuid::Uuid::new_v4().to_string()),
+                };
+                let mut spec = LaunchSpec {
+                    primary: primary.clone(),
+                    extra_dirs: workspace.folders[1..]
+                        .iter()
+                        .map(|f| f.path.clone())
+                        .collect(),
+                    read_only: workspace
+                        .folders
+                        .iter()
+                        .filter(|f| f.read_only)
+                        .map(|f| f.path.clone())
+                        .collect(),
+                    session,
+                    model,
+                    mode: opts.mode,
+                    plugin_dirs: Vec::new(),
+                    system_prompt_file: None,
+                };
+                if let Some((agents_root, claude_root, out)) = &inner.agents_config {
+                    // Rebuilt for every new process, so new skills are picked up.
+                    let cfg = crate::agents_config::scan(agents_root, claude_root);
+                    if let Ok(Some(dir)) = crate::agents_config::build_plugin(&cfg, out) {
+                        spec.plugin_dirs.push(dir);
+                    }
+                    if let Some(md) = cfg.agents_md.filter(|m| !m.imported) {
+                        spec.system_prompt_file = Some(md.path);
+                    }
+                }
+                let mut cmd = Command::new(&claude);
+                cmd.args(launch::claude_args(&spec));
+                (cmd, Box::new(ClaudeDriver::new()), "Claude Code")
+            };
+        let mut child = command
             .current_dir(&primary)
             .env("PATH", &path_env)
             .envs(inner.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -439,7 +506,7 @@ impl Supervisor {
             // Its own process group, so quitting can end everything it started.
             .process_group(0)
             .spawn()
-            .map_err(|e| format!("Couldn't start Claude Code ({}): {e}", claude.display()))?;
+            .map_err(|e| format!("Couldn't start {label}: {e}"))?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let stderr = child.stderr.take().ok_or("no stderr")?;
         let stdin = child.stdin.take();
@@ -447,13 +514,25 @@ impl Supervisor {
             pid: child.id(),
             child: Mutex::new(child),
             stdin: Mutex::new(stdin),
-            parser: Mutex::new(ClaudeStreamParser::new()),
+            driver: Mutex::new(driver),
+            label,
             pending: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
             ended: AtomicBool::new(false),
+            abandoned: AtomicBool::new(false),
+            turns: Mutex::new(()),
             last_activity: Mutex::new(Instant::now()),
             opts: opts.clone(),
         });
+        // Registered only once it accepted its startup lines; a process that
+        // didn't is ended, never reused.
+        let start = proc.driver.lock().unwrap().start();
+        for line in &start {
+            if let Err(e) = proc.write_line(line) {
+                proc.close();
+                return Err(format!("Couldn't reach {label}: {e}"));
+            }
+        }
         inner
             .procs
             .lock()
@@ -526,9 +605,12 @@ impl Inner {
             if proc.ended.load(Ordering::SeqCst) {
                 break;
             }
-            let events = proc.parser.lock().unwrap().feed(&line);
-            if !events.is_empty() {
-                self.handle(chat_id, proc, events);
+            let fed = proc.driver.lock().unwrap().feed(&line);
+            if !fed.events.is_empty() {
+                self.handle(chat_id, proc, fed.events);
+            }
+            for reply in &fed.replies {
+                let _ = proc.write_line(reply);
             }
         }
     }
@@ -565,8 +647,14 @@ impl Inner {
                 procs.remove(chat_id);
             }
         }
-        if proc.closed.load(Ordering::SeqCst) || !proc.busy() {
-            return;
+        {
+            // Decided under the turn lock, so a send either counted its turn
+            // already (and is failed below) or sees `abandoned` and fails.
+            let _turns = proc.turns.lock().unwrap_or_else(|e| e.into_inner());
+            if proc.closed.load(Ordering::SeqCst) || !proc.busy() {
+                proc.abandoned.store(true, Ordering::SeqCst);
+                return;
+            }
         }
         // Let the stderr reader catch up with what was written before exit.
         std::thread::sleep(Duration::from_millis(150));
@@ -578,11 +666,11 @@ impl Inner {
             .map(|c| format!("code {c}"))
             .unwrap_or_else(|| "a signal".into());
         let reason = if tail.is_empty() {
-            format!("Claude Code exited with {code}.")
+            format!("{} exited with {code}.", proc.label)
         } else {
-            format!("Claude Code exited with {code}: {tail}")
+            format!("{} exited with {code}: {tail}", proc.label)
         };
-        let events = proc.parser.lock().unwrap().finish_abnormally(&reason);
+        let events = proc.driver.lock().unwrap().finish_abnormally(&reason);
         proc.pending.store(0, Ordering::SeqCst);
         self.handle(chat_id, proc, events);
         self.set_status(chat_id, ChatStatus::Error);
@@ -608,6 +696,7 @@ impl Inner {
             return;
         }
         *proc.last_activity.lock().unwrap() = Instant::now();
+        let _turns = proc.turns.lock().unwrap_or_else(|e| e.into_inner());
         let mut remaining = proc.pending.load(Ordering::SeqCst);
         for _ in 0..turns_done {
             remaining = proc.finish_turn();
@@ -619,7 +708,7 @@ impl Inner {
         }
     }
 
-    /// The message couldn't reach Claude Code: show why, and end the turn.
+    /// The message couldn't reach the agent: show why, and end the turn.
     fn fail_turn(&self, chat_id: &str, message: String) {
         self.record(
             chat_id,
@@ -692,6 +781,21 @@ impl Inner {
     }
 }
 
+/// ~/.agents/AGENTS.md for Codex, unless Codex already reads the same file
+/// as its global ~/.codex/AGENTS.md.
+fn codex_agents_md(agents_root: &std::path::Path) -> Option<String> {
+    let md = agents_root.join("AGENTS.md");
+    let text = std::fs::read_to_string(&md).ok()?;
+    let codex_md = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))
+        .map(|d| d.join("AGENTS.md"));
+    let same = codex_md
+        .and_then(|c| c.canonicalize().ok())
+        .is_some_and(|c| md.canonicalize().is_ok_and(|m| m == c));
+    (!same).then_some(text)
+}
+
 /// A chat title from the first message: its first line, at most 60 chars.
 /// `None` when the message has no text (an image only).
 pub fn title_from(text: &str) -> Option<String> {
@@ -705,25 +809,6 @@ pub fn title_from(text: &str) -> Option<String> {
 
 /// The stream-json user line: a text block, then one base64 image block per
 /// attachment (read from its saved file).
-fn user_line(text: &str, attachments: &[Attachment]) -> Result<Value, String> {
-    let mut content = Vec::new();
-    if !text.trim().is_empty() || attachments.is_empty() {
-        content.push(json!({ "type": "text", "text": text }));
-    }
-    for a in attachments {
-        let bytes = std::fs::read(&a.path).map_err(|e| format!("Couldn't read {}: {e}", a.path))?;
-        content.push(json!({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": a.media_type,
-                "data": base64::engine::general_purpose::STANDARD.encode(bytes),
-            },
-        }));
-    }
-    Ok(json!({ "type": "user", "message": { "role": "user", "content": content } }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

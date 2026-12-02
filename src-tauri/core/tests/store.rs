@@ -359,3 +359,18 @@ fn chat_pr_link_round_trips() {
     );
     assert_eq!(got.pr_state.as_deref(), Some("Open"));
 }
+
+#[test]
+fn a_chat_runtime_can_change_only_before_its_session_exists() {
+    let (d, store) = temp_store();
+    let w = store
+        .create_workspace(ws("w", vec![folder(&d, "a")]))
+        .unwrap();
+    let chat = store.create_chat(&w.id, "New chat").unwrap();
+    assert_eq!(chat.runtime, "claude-code");
+    store.set_chat_runtime(&chat.id, "codex").unwrap();
+    assert_eq!(store.get_chat(&chat.id).unwrap().runtime, "codex");
+    store.set_chat_session(&chat.id, "t1").unwrap();
+    assert!(store.set_chat_runtime(&chat.id, "claude-code").is_err());
+    assert_eq!(store.get_chat(&chat.id).unwrap().runtime, "codex");
+}

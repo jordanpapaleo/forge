@@ -16,6 +16,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// One folder watcher per watched workspace.
     pub watchers: std::sync::Mutex<std::collections::HashMap<String, forge_core::watch::Watcher>>,
+    /// The `codex login` in progress (Settings › Models), if any.
+    pub codex_login: std::sync::Mutex<Option<Arc<forge_core::runtime::codex::status::Login>>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -93,6 +95,7 @@ impl AppState {
             pty,
             data_dir,
             watchers: Default::default(),
+            codex_login: Default::default(),
         })
     }
 }

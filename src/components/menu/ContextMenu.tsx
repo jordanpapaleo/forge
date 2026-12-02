@@ -16,6 +16,8 @@ export type ContextMenuItem =
       onClick: () => void;
     }
   | { kind: "separator" }
+  /** A group heading (not selectable). */
+  | { kind: "header"; label: string }
   | { kind: "submenu"; label: string; items: Array<{ label: string; onClick: () => void }> };
 
 interface Props {
@@ -169,6 +171,17 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
               key={`separator-${prevLabel}-${nextLabel}`}
               className="my-1 border-t border-subtle"
             />
+          );
+        }
+        if (item.kind === "header") {
+          return (
+            <div
+              key={`header-${item.label}`}
+              role="presentation"
+              className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted"
+            >
+              {item.label}
+            </div>
           );
         }
         if (item.kind === "submenu") {

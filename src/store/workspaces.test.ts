@@ -1,5 +1,6 @@
 import { backend, handle } from "../test/backend";
 import { chat, workspace } from "../test/fixtures";
+import { useSettingsStore } from "./settings";
 import { useUIStore } from "./ui";
 import { useWorkspacesStore } from "./workspaces";
 
@@ -136,4 +137,18 @@ it("updateWorkspace replaces the workspace with the saved one", async () => {
   await useWorkspacesStore.getState().updateWorkspace("w1", input);
   expect(backend.calls.at(-1)).toEqual({ cmd: "workspace_update", args: { id: "w1", input } });
   expect(useWorkspacesStore.getState().workspaces[0].name).toBe("RFL");
+});
+
+it("createChat uses the default model family for new chats", async () => {
+  useSettingsStore.setState({ defaultRuntime: "codex" });
+  useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: { w1: [] } });
+  handle("chat_create", () => chat({ id: "c5", title: "New chat" }));
+  handle("chat_set_runtime", () => chat({ id: "c5", title: "New chat", runtime: "codex" }));
+  await useWorkspacesStore.getState().createChat("w1");
+  expect(backend.calls.at(-1)).toEqual({
+    cmd: "chat_set_runtime",
+    args: { chatId: "c5", runtime: "codex" },
+  });
+  expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].runtime).toBe("codex");
+  useSettingsStore.setState({ defaultRuntime: "claude-code" });
 });

@@ -2,7 +2,35 @@
 // menu (instead of a native <select>, whose pop-up DaisyUI leaves unstyled).
 import { Icon } from "@iconify/react";
 import { useRef, useState } from "react";
-import { ContextMenu } from "./ContextMenu";
+import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
+
+export interface MenuOption<T> {
+  value: T;
+  label: string;
+  /** Options with a group are shown under that heading. */
+  group?: string;
+  /** A one-off action instead of a choice (e.g. "Sign in…"). */
+  onSelect?: () => void;
+}
+
+function menuItems<T>(options: MenuOption<T>[], value: T, onChange: (v: T) => void) {
+  const items: ContextMenuItem[] = [];
+  let group: string | undefined;
+  for (const o of options) {
+    if (o.group && o.group !== group) {
+      if (items.length > 0) items.push({ kind: "separator" });
+      items.push({ kind: "header", label: o.group });
+    }
+    group = o.group;
+    items.push({
+      kind: "action",
+      label: o.label,
+      checked: o.onSelect ? undefined : o.value === value,
+      onClick: () => (o.onSelect ? o.onSelect() : onChange(o.value)),
+    });
+  }
+  return items;
+}
 
 export function MenuButton<T>({
   label,
@@ -12,12 +40,12 @@ export function MenuButton<T>({
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string }[];
+  options: MenuOption<T>[];
   onChange: (value: T) => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const current = options.find((o) => o.value === value)?.label ?? "";
+  const current = options.find((o) => !o.onSelect && o.value === value)?.label ?? "";
   return (
     <>
       <button
@@ -30,7 +58,10 @@ export function MenuButton<T>({
         onClick={() => {
           const r = ref.current?.getBoundingClientRect();
           // Open above the button: the composer sits at the bottom.
-          setAt({ x: r?.left ?? 0, y: Math.max(4, (r?.top ?? 0) - 8 - options.length * 32) });
+          setAt({
+            x: r?.left ?? 0,
+            y: Math.max(4, (r?.top ?? 0) - 8 - menuItems(options, value, onChange).length * 32),
+          });
         }}
       >
         {current}
@@ -41,12 +72,7 @@ export function MenuButton<T>({
           x={at.x}
           y={at.y}
           onClose={() => setAt(null)}
-          items={options.map((o) => ({
-            kind: "action" as const,
-            label: o.label,
-            checked: o.value === value,
-            onClick: () => onChange(o.value),
-          }))}
+          items={menuItems(options, value, onChange)}
         />
       )}
     </>

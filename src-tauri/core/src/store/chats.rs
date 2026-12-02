@@ -54,6 +54,9 @@ pub struct Chat {
     pub pr_state: Option<String>,
 }
 
+/// Chat runtimes: Claude Code, or Codex (OpenAI models).
+pub const RUNTIMES: [&str; 2] = ["claude-code", "codex"];
+
 const COLUMNS: &str = "id, workspace_id, title, runtime, runtime_session_id, model, status, updated_at, pr_number, pr_url, pr_state";
 
 fn row_to_chat(r: &Row<'_>) -> rusqlite::Result<Chat> {
@@ -131,6 +134,21 @@ impl Store {
 
     pub fn set_chat_session(&self, id: &str, runtime_session_id: &str) -> Result<()> {
         self.update_chat(id, "runtime_session_id", runtime_session_id)
+    }
+
+    /// Which agent runs the chat (`claude-code` or `codex`). Fixed once the
+    /// chat has a session: the two can't continue each other's conversation.
+    pub fn set_chat_runtime(&self, id: &str, runtime: &str) -> Result<()> {
+        if !RUNTIMES.contains(&runtime) {
+            return Err(StoreError::Invalid(format!("Unknown runtime: {runtime}")));
+        }
+        if self.get_chat(id)?.runtime_session_id.is_some() {
+            return Err(StoreError::Invalid(
+                "This chat already started with another model family. Start a new chat to switch."
+                    .into(),
+            ));
+        }
+        self.update_chat(id, "runtime", runtime)
     }
 
     pub fn set_chat_status(&self, id: &str, status: ChatStatus) -> Result<()> {

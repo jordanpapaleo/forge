@@ -2,6 +2,7 @@
 //! returned to the UI as plain strings.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use forge_core::events::Attachment;
 use forge_core::store::{Chat, NewFolder, NewWorkspace, StoredEvent};
@@ -212,6 +213,68 @@ pub fn workspace_open_in_vscode(state: State<'_, AppState>, workspace_id: String
 #[tauri::command(async)]
 pub fn claude_status() -> forge_core::runtime::claude::status::ClaudeStatus {
     forge_core::runtime::claude::status::check(&forge_core::env::login_path())
+}
+
+/// Sets which agent runs a chat (`claude-code` or `codex`), before its first
+/// message.
+#[tauri::command(async)]
+pub fn chat_set_runtime(
+    state: State<'_, AppState>,
+    chat_id: String,
+    runtime: String,
+) -> CmdResult<forge_core::store::Chat> {
+    state
+        .store
+        .set_chat_runtime(&chat_id, &runtime)
+        .map_err(err)?;
+    state.store.get_chat(&chat_id).map_err(err)
+}
+
+/// Codex CLI status and the account's OpenAI models.
+#[tauri::command(async)]
+pub fn codex_status() -> forge_core::runtime::codex::status::CodexStatus {
+    forge_core::runtime::codex::status::check(&forge_core::env::login_path())
+}
+
+/// Signs in with ChatGPT (`codex login` opens the browser), then re-checks.
+#[tauri::command(async)]
+pub fn codex_sign_in(
+    state: State<'_, AppState>,
+) -> CmdResult<forge_core::runtime::codex::status::CodexStatus> {
+    use forge_core::runtime::codex::status;
+    let path = forge_core::env::login_path();
+    let login = status::start_login(&path)?;
+    if let Some(old) = state.codex_login.lock().unwrap().replace(login.clone()) {
+        old.cancel();
+    }
+    let result = login.wait(status::LOGIN_WAIT);
+    {
+        let mut current = state.codex_login.lock().unwrap();
+        if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &login)) {
+            current.take();
+        }
+    }
+    result?;
+    Ok(status::check(&path))
+}
+
+/// Cancels the sign-in in progress.
+#[tauri::command(async)]
+pub fn codex_sign_in_cancel(state: State<'_, AppState>) {
+    if let Some(login) = state.codex_login.lock().unwrap().take() {
+        login.cancel();
+    }
+}
+
+/// The sign-in page of the sign-in in progress (in case the browser didn't open).
+#[tauri::command(async)]
+pub fn codex_sign_in_url(state: State<'_, AppState>) -> Option<String> {
+    state
+        .codex_login
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|l| l.url())
 }
 
 fn folder_path(state: &AppState, folder_id: &str) -> CmdResult<PathBuf> {

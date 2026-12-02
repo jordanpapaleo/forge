@@ -112,7 +112,10 @@ function TypographyTab() {
 
 export function SettingsModal() {
   const close = useUIStore((s) => s.closeSettings);
-  const [tab, setTab] = useState<Tab>("typography");
+  const [tab, setTab] = useState<Tab>(() => {
+    const asked = useUIStore.getState().settingsTab;
+    return TABS.some((t) => t.id === asked) ? (asked as Tab) : "typography";
+  });
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const move = (delta: number) => {
     const i = TABS.findIndex((t) => t.id === tab);

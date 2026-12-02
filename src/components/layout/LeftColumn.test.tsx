@@ -94,3 +94,13 @@ it("a chat with a PR shows its number colored by state", () => {
   expect(screen.getByText("#139")).toHaveClass("text-primary");
   expect(screen.getByText("#137")).toHaveClass("text-muted");
 });
+
+it("an OpenAI chat is labeled with its model family", () => {
+  useWorkspacesStore.setState({
+    workspaces: [workspace()],
+    chatsByWorkspace: { w1: [chat({ runtime: "codex" }), chat({ id: "c2", title: "Claude one" })] },
+    expanded: { w1: true },
+  });
+  render(<LeftColumn />);
+  expect(screen.getAllByLabelText("Runtime: OpenAI")).toHaveLength(1);
+});

@@ -37,6 +37,11 @@ pub fn run() {
             commands::chat_events,
             commands::workspace_open_in_vscode,
             commands::claude_status,
+            commands::codex_status,
+            commands::chat_set_runtime,
+            commands::codex_sign_in,
+            commands::codex_sign_in_cancel,
+            commands::codex_sign_in_url,
             commands::git_changes,
             commands::git_file_diff,
             commands::git_commit_push,
@@ -72,6 +77,9 @@ pub fn run() {
             if let Some(state) = app.try_state::<state::AppState>() {
                 state.supervisor.shutdown_all();
                 state.pty.close_all();
+                if let Some(login) = state.codex_login.lock().unwrap().take() {
+                    login.cancel();
+                }
             }
         }
     });

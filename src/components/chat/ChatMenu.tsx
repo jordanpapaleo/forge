@@ -1,9 +1,10 @@
 // The chat's ⋮ menu: Rename, Skills & MCP servers, Usage & cost, Open in VS
-// Code, Stop (while running), Delete chat….
+// Code, Review with the other model family, Stop (while running), Delete chat….
 import { Icon } from "@iconify/react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { otherRuntime, reviewLabel, startReview } from "../../lib/review";
 import { useChatStore } from "../../store/chat";
 import { openPanel } from "../../store/panel";
 import { reportError } from "../../store/toast";
@@ -37,6 +38,23 @@ export function ChatMenu({ chatId }: { chatId: string }) {
       label: "Open in VS Code",
       onClick: () =>
         api.workspaceOpenInVscode(chat.workspaceId).catch(onError("Couldn't open VS Code")),
+    },
+    {
+      kind: "action",
+      label: reviewLabel(otherRuntime(chat.runtime)),
+      onClick: () => {
+        const folderId = useWorkspacesStore
+          .getState()
+          .workspaces.find((w) => w.id === chat.workspaceId)?.folders[0]?.id;
+        if (folderId) {
+          startReview({
+            workspaceId: chat.workspaceId,
+            fromChatId: chatId,
+            folderId,
+            runtime: otherRuntime(chat.runtime),
+          });
+        }
+      },
     },
     ...(running
       ? [

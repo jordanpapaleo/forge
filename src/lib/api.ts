@@ -7,6 +7,7 @@ import type { Attachment } from "../bindings/Attachment";
 import type { BranchInfo } from "../bindings/BranchInfo";
 import type { Chat } from "../bindings/Chat";
 import type { ClaudeStatus } from "../bindings/ClaudeStatus";
+import type { CodexStatus } from "../bindings/CodexStatus";
 import type { CommitResult } from "../bindings/CommitResult";
 import type { Entry } from "../bindings/Entry";
 import type { FileDiff } from "../bindings/FileDiff";
@@ -67,6 +68,12 @@ export const api = {
   attachmentSave: (chatId: string, mediaType: string, bytes: number[]) =>
     invoke<Attachment>("attachment_save", { chatId, mediaType, bytes }),
 
+  chatSetRuntime: (chatId: string, runtime: string) =>
+    invoke<Chat>("chat_set_runtime", { chatId, runtime }),
+  codexStatus: () => invoke<CodexStatus>("codex_status"),
+  codexSignIn: () => invoke<CodexStatus>("codex_sign_in"),
+  codexSignInCancel: () => invoke<null>("codex_sign_in_cancel"),
+  codexSignInUrl: () => invoke<string | null>("codex_sign_in_url"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
   agentsConfig: () => invoke<AgentsConfig>("agents_config"),
   agentsReload: () => invoke<AgentsConfig>("agents_reload"),

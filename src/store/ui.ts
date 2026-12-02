@@ -27,7 +27,10 @@ interface UIStore {
   goForward: () => void;
 
   settingsOpen: boolean;
-  openSettings: () => void;
+  /** The tab Settings opens on, when something asked for one. */
+  settingsTab: string | null;
+  /** Opens Settings, optionally on a tab (event arguments are ignored). */
+  openSettings: (tab?: unknown) => void;
   closeSettings: () => void;
 
   flyoutWorkspaceId: string | null;
@@ -48,6 +51,7 @@ const initial = {
   history: [HOME],
   index: 0,
   settingsOpen: false,
+  settingsTab: null as string | null,
   flyoutWorkspaceId: null,
   newWorkspaceOpen: false,
   editingWorkspaceId: null,
@@ -71,7 +75,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
     if (get().canGoForward()) set({ index: get().index + 1 });
   },
 
-  openSettings: () => set({ settingsOpen: true }),
+  openSettings: (tab?: unknown) =>
+    set({ settingsOpen: true, settingsTab: typeof tab === "string" ? tab : null }),
   closeSettings: () => set({ settingsOpen: false }),
 
   toggleFlyout: (workspaceId) =>

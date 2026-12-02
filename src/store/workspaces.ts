@@ -6,6 +6,7 @@ import type { Chat } from "../bindings/Chat";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 import { api } from "../lib/api";
+import { useSettingsStore } from "./settings";
 import { useUIStore } from "./ui";
 
 export const NEW_CHAT_TITLE = "New chat";
@@ -58,7 +59,9 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
     return w;
   },
   createChat: async (workspaceId) => {
-    const chat = await api.chatCreate(workspaceId, NEW_CHAT_TITLE);
+    let chat = await api.chatCreate(workspaceId, NEW_CHAT_TITLE);
+    const runtime = useSettingsStore.getState().defaultRuntime;
+    if (runtime !== chat.runtime) chat = await api.chatSetRuntime(chat.id, runtime);
     const existing = get().chatsByWorkspace[workspaceId] ?? [];
     set({ chatsByWorkspace: { ...get().chatsByWorkspace, [workspaceId]: [chat, ...existing] } });
     useUIStore.getState().navigate({ view: "chat", workspaceId, chatId: chat.id });

@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useCodexStore } from "../../store/codex";
 import { useToastStore } from "../../store/toast";
+import { useUIStore } from "../../store/ui";
 import { handle } from "../../test/backend";
 import { Composer } from "./Composer";
 
@@ -17,7 +19,19 @@ function pasteImage(target: Element, type: string, size: number, name = "shot.pn
   });
 }
 
+const codex = {
+  installed: true,
+  version: "0.169.0",
+  signedIn: true,
+  plan: "plus",
+  models: [
+    { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true },
+    { id: "gpt-6.2-astra", label: "GPT-6.2-Astra", isDefault: false },
+  ],
+};
+
 beforeEach(() => {
+  useCodexStore.setState({ status: codex, signingIn: false });
   handle("attachment_save", ({ mediaType }) => ({
     path: `/data/attachments/C1/${Math.random()}.png`,
     mediaType,
@@ -201,5 +215,49 @@ describe("slash menu", () => {
     await userEvent.clear(box);
     await userEvent.type(box, "/compact now");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("model families", () => {
+  it("the model menu groups Claude and OpenAI models", async () => {
+    setup({ runtime: "claude-code", locked: false });
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Claude")).toBeInTheDocument();
+    expect(within(menu).getByText("OpenAI")).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitemradio", { name: "GPT-6.2-Astra" })).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitemradio", { name: "Claude Opus 5.5" }),
+    ).toBeInTheDocument();
+  });
+
+  it("choosing an OpenAI model in an empty chat switches it to OpenAI", async () => {
+    const onRuntimeChange = vi.fn();
+    const { onSend, box } = setup({ runtime: "claude-code", locked: false, onRuntimeChange });
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "GPT-6.2-Astra" }));
+    expect(onRuntimeChange).toHaveBeenCalledWith("codex");
+    await userEvent.type(box, "go{Enter}");
+    expect(onSend).toHaveBeenCalledWith("go", [], { model: "gpt-6.2-astra", mode: "agent" });
+  });
+
+  it("a chat that has started only offers its own family's models", async () => {
+    setup({ runtime: "codex", locked: true });
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default (GPT-6.2-Sol)" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).queryByText("Claude")).not.toBeInTheDocument();
+    expect(
+      within(menu).queryByRole("menuitemradio", { name: "Claude Opus 5.5" }),
+    ).not.toBeInTheDocument();
+    expect(within(menu).getByRole("menuitemradio", { name: "GPT-6.2-Astra" })).toBeInTheDocument();
+  });
+
+  it("signed out of ChatGPT, the OpenAI group offers sign-in in Settings", async () => {
+    useCodexStore.setState({ status: { ...codex, signedIn: false, models: [] } });
+    setup({ runtime: "claude-code", locked: false });
+    await userEvent.click(screen.getByRole("button", { name: "Model: Default model" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign in with ChatGPT…" }));
+    expect(useUIStore.getState().settingsOpen).toBe(true);
+    expect(useUIStore.getState().settingsTab).toBe("models");
   });
 });

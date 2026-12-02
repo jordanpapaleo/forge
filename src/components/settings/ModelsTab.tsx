@@ -1,9 +1,12 @@
-// Settings › Models: whether Claude Code (the agent Forge drives) is
-// installed and signed in. Providers and API keys arrive with the providers plan.
+// Settings › Models: whether the agents Forge drives — Claude Code, and Codex
+// for OpenAI models — are installed and signed in.
 import { useCallback, useEffect, useState } from "react";
 import type { ClaudeStatus } from "../../bindings/ClaudeStatus";
 import { api } from "../../lib/api";
+import { useCodexStore } from "../../store/codex";
+import { type Runtime, useSettingsStore } from "../../store/settings";
 import { reportError } from "../../store/toast";
+import { MenuButton } from "../menu/MenuButton";
 
 function plural(plan: string) {
   return `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
@@ -52,7 +55,95 @@ function Status({ tone, text }: { tone: "success" | "warning" | "error"; text: s
   );
 }
 
+function CodexCard() {
+  const status = useCodexStore((s) => s.status);
+  const signingIn = useCodexStore((s) => s.signingIn);
+  const load = useCodexStore((s) => s.load);
+  const signIn = useCodexStore((s) => s.signIn);
+  const signInUrl = useCodexStore((s) => s.signInUrl);
+  const cancelSignIn = useCodexStore((s) => s.cancelSignIn);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    load();
+  }, [load]);
+  async function recheck() {
+    setChecking(true);
+    await load(true);
+    setChecking(false);
+  }
+  return (
+    <section
+      aria-label="OpenAI (Codex)"
+      className="flex flex-col gap-3 rounded-lg border border-subtle p-4"
+    >
+      <div className="flex items-center justify-between">
+        <span className="font-semibold">OpenAI (Codex)</span>
+        <button type="button" className="btn btn-xs" disabled={checking} onClick={recheck}>
+          Recheck
+        </button>
+      </div>
+      {!status ? (
+        <span role="status" className="loading loading-spinner loading-sm" aria-label="Checking" />
+      ) : !status.installed ? (
+        <div className="flex flex-col gap-1">
+          <Status tone="error" text="Codex CLI not found" />
+          <p className="text-[12px] text-muted">
+            Install it with <code>brew install codex</code>, then Recheck.
+          </p>
+        </div>
+      ) : !status.signedIn ? (
+        <div className="flex flex-col gap-2">
+          <Status tone="warning" text="Not signed in" />
+          <button
+            type="button"
+            className="btn btn-xs btn-primary self-start"
+            disabled={signingIn}
+            onClick={signIn}
+          >
+            Sign in with ChatGPT
+          </button>
+          {signingIn && (
+            <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+              <span aria-live="polite">Finish signing in in your browser…</span>
+              {signInUrl && (
+                <a className="link" href={signInUrl} target="_blank" rel="noreferrer">
+                  Open the sign-in page
+                </a>
+              )}
+              <button type="button" className="btn btn-xs" onClick={cancelSignIn}>
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <Status
+          tone="success"
+          text={[
+            "Signed in",
+            status.plan === "API key" ? "API key" : status.plan && plural(status.plan),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+      )}
+      {status?.installed && (
+        <p className="text-[12px] text-muted">
+          {`Version ${status.version ?? "unknown"}`}
+          {status.signedIn ? ` · ${status.models.length} models` : ""}
+        </p>
+      )}
+      <p className="text-[12px] text-muted">
+        OpenAI models run through your Codex CLI and its ChatGPT sign-in. Forge never sees your
+        token.
+      </p>
+    </section>
+  );
+}
+
 export function ModelsTab() {
+  const defaultRuntime = useSettingsStore((s) => s.defaultRuntime);
+  const setDefaultRuntime = useSettingsStore((s) => s.setDefaultRuntime);
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const check = useCallback(async () => {
@@ -71,7 +162,10 @@ export function ModelsTab() {
 
   return (
     <div className="flex flex-col gap-4 text-sm">
-      <div className="flex flex-col gap-3 rounded-lg border border-subtle p-4">
+      <section
+        aria-label="Claude Code"
+        className="flex flex-col gap-3 rounded-lg border border-subtle p-4"
+      >
         <div className="flex items-center justify-between">
           <span className="font-semibold">Claude Code</span>
           <button type="button" className="btn btn-xs" disabled={checking} onClick={check}>
@@ -95,10 +189,20 @@ export function ModelsTab() {
         <p className="text-[12px] text-muted">
           Forge runs your Claude Code and uses its login. Forge never sees your token.
         </p>
+      </section>
+      <CodexCard />
+      <div className="flex items-center gap-2">
+        <span>Default for new chats</span>
+        <MenuButton<Runtime>
+          label="New chats use"
+          value={defaultRuntime}
+          options={[
+            { value: "claude-code", label: "Claude" },
+            { value: "codex", label: "OpenAI" },
+          ]}
+          onChange={(r) => setDefaultRuntime(r).catch((e) => reportError("Couldn't save", e))}
+        />
       </div>
-      <p className="text-[12px] text-muted">
-        Other providers and API keys arrive with the providers plan.
-      </p>
     </div>
   );
 }
