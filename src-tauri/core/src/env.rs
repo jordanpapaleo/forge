@@ -33,38 +33,61 @@ pub fn login_path() -> String {
     .clone()
 }
 
-/// Runs a command and returns its stdout, or `None` if it fails or takes
-/// longer than `timeout` (the process is killed).
-pub fn output_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<String> {
+/// Runs a command with a time limit. Returns `(succeeded, stdout, stderr)`,
+/// or `None` if it couldn't start or took longer than `timeout` (killed).
+pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<(bool, Vec<u8>, String)> {
     use std::io::Read;
+    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
+        // Own process group, so a timeout also ends hooks and helpers it started.
+        .process_group(0)
         .spawn()
         .ok()?;
+    let pgid = child.id();
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
+    let mut stderr = child.stderr.take()?;
+    let out_reader = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = stdout.read_to_end(&mut b);
+        b
+    });
+    let err_reader = std::thread::spawn(move || {
         let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
+        let _ = stderr.read_to_string(&mut s);
         s
     });
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let out = reader.join().ok()?;
-                return status.success().then_some(out);
+                let out = out_reader.join().ok()?;
+                let err = err_reader.join().unwrap_or_default();
+                return Some((status.success(), out, err));
             }
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
+                let _ = Command::new("/bin/kill")
+                    .args(["-KILL".to_string(), format!("-{pgid}")])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
                 let _ = child.kill();
                 let _ = child.wait();
                 return None;
             }
         }
     }
+}
+
+/// Runs a command and returns its stdout, or `None` if it fails or takes
+/// longer than `timeout` (the process is killed).
+pub fn output_with_timeout(cmd: &mut Command, timeout: Duration) -> Option<String> {
+    let (ok, out, _) = run_with_timeout(cmd, timeout)?;
+    ok.then(|| String::from_utf8_lossy(&out).into_owned())
 }
 
 /// The first executable named `bin` on `path`.
@@ -119,6 +142,29 @@ mod tests {
         );
         assert_eq!(out, None);
         assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_timed_out_command_takes_its_children_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("bg.pid");
+        let script = format!("sleep 30 & echo $! > {}; sleep 30", pidfile.display());
+        let out = run_with_timeout(
+            Command::new("/bin/sh").args(["-c", &script]),
+            Duration::from_millis(300),
+        );
+        assert!(out.is_none());
+        std::thread::sleep(Duration::from_millis(200));
+        let pid = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .to_string();
+        let alive = Command::new("kill")
+            .args(["-0", &pid])
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "background child {pid} survived the timeout");
     }
 
     #[test]

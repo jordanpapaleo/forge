@@ -98,3 +98,29 @@ it("events that arrive while loading are applied once", async () => {
   await opening;
   expect(useChatStore.getState().chats.c8.turns[0].text).toBe("two\n\nthree");
 });
+
+it("a finished turn refreshes its workspace's panel queries", async () => {
+  const { useWorkspacesStore } = await import("./workspaces");
+  const { chat } = await import("../test/fixtures");
+  const scoped = await import("../lib/scoped-query");
+  const spy = vi.spyOn(scoped, "emitRefresh");
+  useWorkspacesStore.setState({ chatsByWorkspace: { w1: [chat({ id: "c5" })] } });
+  handle("chat_events", () => []);
+  await useChatStore.getState().open("c5");
+  useChatStore.getState().receive("c5", {
+    seq: 1,
+    at: "",
+    event: {
+      type: "turnFinished",
+      inputTokens: 1,
+      outputTokens: 1,
+      contextWindow: 10,
+      costUsd: 0,
+      stopped: false,
+      requestInputTokens: 1,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    },
+  });
+  expect(spy).toHaveBeenCalledWith("w1");
+});

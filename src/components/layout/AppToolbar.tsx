@@ -3,6 +3,7 @@
 import { Icon } from "@iconify/react";
 import { api } from "../../lib/api";
 import { useLayoutStore } from "../../store/layout";
+import { useCurrentPanel, usePanelStore } from "../../store/panel";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -58,7 +59,9 @@ export function AppToolbar({ trailing }: { trailing?: React.ReactNode }) {
   const goBack = useUIStore((s) => s.goBack);
   const goForward = useUIStore((s) => s.goForward);
   const closeFlyout = useUIStore((s) => s.closeFlyout);
-  const { leftOpen, rightOpen, toggleLeft, toggleRight } = useLayoutStore();
+  const { leftOpen, toggleLeft } = useLayoutStore();
+  const { open: rightOpen, workspaceKey } = useCurrentPanel();
+  const toggleRight = () => usePanelStore.getState().setOpen(workspaceKey, !rightOpen);
   const macOS = /Mac/.test(navigator.platform);
   return (
     <div

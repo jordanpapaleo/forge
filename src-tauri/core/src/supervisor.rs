@@ -146,6 +146,8 @@ struct Inner {
     env: Vec<(String, String)>,
     idle_timeout: Duration,
     procs: Mutex<HashMap<String, Arc<Proc>>>,
+    /// (~/.agents, ~/.claude, plugin output folder) when Forge loads ~/.agents.
+    agents_config: Option<(PathBuf, PathBuf, PathBuf)>,
 }
 
 pub struct Supervisor {
@@ -163,6 +165,7 @@ impl Supervisor {
                 env: Vec::new(),
                 idle_timeout: Duration::from_secs(600),
                 procs: Mutex::new(HashMap::new()),
+                agents_config: None,
             }),
         }
     }
@@ -185,6 +188,17 @@ impl Supervisor {
 
     pub fn with_env(mut self, vars: Vec<(String, String)>) -> Self {
         self.inner_mut().env = vars;
+        self
+    }
+
+    /// Load the user's ~/.agents config into every chat (see `agents_config`).
+    pub fn with_agents_config(
+        mut self,
+        agents_root: PathBuf,
+        claude_root: PathBuf,
+        plugin_out: PathBuf,
+    ) -> Self {
+        self.inner_mut().agents_config = Some((agents_root, claude_root, plugin_out));
         self
     }
 
@@ -285,6 +299,13 @@ impl Supervisor {
             p.close();
         }
         true
+    }
+
+    /// Ends every chat process with no turn running, so each chat's next
+    /// message starts fresh (e.g. to pick up new skills). Returns how many.
+    pub fn close_idle_chats(&self) -> usize {
+        let ids: Vec<String> = self.inner.procs.lock().unwrap().keys().cloned().collect();
+        ids.iter().filter(|id| self.close_if_idle(id)).count()
     }
 
     /// Ends every chat process (app exit), in parallel.
@@ -393,7 +414,20 @@ impl Supervisor {
             session,
             model: opts.model.clone().or(workspace.model_override.clone()),
             mode: opts.mode,
+            plugin_dirs: Vec::new(),
+            system_prompt_file: None,
         };
+        let mut spec = spec;
+        if let Some((agents_root, claude_root, out)) = &inner.agents_config {
+            // Rebuilt for every new process, so new skills are picked up.
+            let cfg = crate::agents_config::scan(agents_root, claude_root);
+            if let Ok(Some(dir)) = crate::agents_config::build_plugin(&cfg, out) {
+                spec.plugin_dirs.push(dir);
+            }
+            if let Some(md) = cfg.agents_md.filter(|m| !m.imported) {
+                spec.system_prompt_file = Some(md.path);
+            }
+        }
         let mut child = Command::new(&claude)
             .args(launch::claude_args(&spec))
             .current_dir(&primary)
@@ -600,6 +634,9 @@ impl Inner {
                     context_window: 0,
                     cost_usd: 0.0,
                     stopped: false,
+                    request_input_tokens: 0,
+                    cache_read_tokens: 0,
+                    cache_write_tokens: 0,
                 },
             ],
         );

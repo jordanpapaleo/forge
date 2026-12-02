@@ -11,6 +11,10 @@ beforeEach(() => {
   handle("theme_get", () => null);
   handle("settings_get", () => null);
   handle("chat_events", () => []);
+  handle("workspace_watch", () => null);
+  handle("workspace_unwatch", () => null);
+  handle("git_changes", () => []);
+  handle("term_list", () => []);
   Element.prototype.scrollIntoView = vi.fn();
 });
 

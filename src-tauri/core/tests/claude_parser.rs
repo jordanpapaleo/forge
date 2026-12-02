@@ -294,3 +294,34 @@ fn thinking_done_reports_duration_from_the_clock() {
         |e| matches!(e, ForgeEvent::ThinkingDone { duration_ms: 500, text } if text == "hmm")
     ));
 }
+
+#[test]
+fn turn_finished_reports_cache_and_request_totals() {
+    let events = parse("edit_and_bash.jsonl");
+    let Some(ForgeEvent::TurnFinished {
+        request_input_tokens,
+        cache_read_tokens,
+        cache_write_tokens,
+        ..
+    }) = events.last()
+    else {
+        panic!("last event was {:?}", events.last());
+    };
+    assert_eq!(*request_input_tokens, 8);
+    assert_eq!(*cache_read_tokens, 126_358);
+    assert_eq!(*cache_write_tokens, 26_686);
+}
+
+#[test]
+fn old_turn_finished_without_usage_fields_deserializes() {
+    let old = r#"{"type":"turnFinished","inputTokens":5,"outputTokens":1,"contextWindow":10,"costUsd":0.0,"stopped":false}"#;
+    let e: ForgeEvent = serde_json::from_str(old).unwrap();
+    assert!(matches!(
+        e,
+        ForgeEvent::TurnFinished {
+            cache_read_tokens: 0,
+            request_input_tokens: 0,
+            ..
+        }
+    ));
+}

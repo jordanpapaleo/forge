@@ -468,3 +468,63 @@ fn close_chat_ends_an_idle_process_but_not_a_busy_one() {
     busy.sup.close_chat(&busy.chat.id);
     assert!(busy.sup.child_pids().is_empty());
 }
+
+#[test]
+fn spawns_with_the_agents_plugin_when_agents_has_unlinked_items() {
+    let env0 = tempfile::tempdir().unwrap();
+    let agents = env0.path().join(".agents");
+    let claude = env0.path().join(".claude");
+    std::fs::create_dir_all(agents.join("skills/new-skill")).unwrap();
+    std::fs::write(agents.join("skills/new-skill/SKILL.md"), "x").unwrap();
+    std::fs::write(agents.join("AGENTS.md"), "# rules").unwrap();
+    std::fs::create_dir_all(&claude).unwrap();
+    let plugin_out = env0.path().join("app/agents-plugin");
+
+    let env = Env::new("replay", "simple_read.jsonl");
+    let manifest = env!("CARGO_MANIFEST_DIR");
+    let sup = Supervisor::new(env.store.clone(), env.sink.clone())
+        .with_claude_path(PathBuf::from(format!("{manifest}/tests/fake-claude.sh")))
+        .with_env(vec![
+            ("FAKE_MODE".into(), "replay".into()),
+            (
+                "FAKE_FIXTURE".into(),
+                format!("{manifest}/tests/fixtures/claude/simple_read.jsonl"),
+            ),
+            (
+                "FAKE_ARGS".into(),
+                env.dir.path().join("args.log").display().to_string(),
+            ),
+            (
+                "FAKE_STDIN".into(),
+                env.dir.path().join("stdin.log").display().to_string(),
+            ),
+        ])
+        .with_agents_config(agents.clone(), claude, plugin_out.clone());
+    sup.send(&env.chat.id, "hi", vec![], SendOptions::default())
+        .unwrap();
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let args = env.file("args.log");
+    assert!(
+        args.contains(&format!("--plugin-dir {}", plugin_out.display())),
+        "{args}"
+    );
+    assert!(
+        args.contains(&format!(
+            "--append-system-prompt-file {}",
+            agents.join("AGENTS.md").display()
+        )),
+        "{args}"
+    );
+    assert!(plugin_out.join("skills/new-skill/SKILL.md").exists());
+    sup.shutdown_all();
+}
+
+#[test]
+fn close_idle_chats_restarts_only_idle_processes() {
+    let idle = Env::new("replay", "simple_read.jsonl");
+    idle.send("hi");
+    idle.sink.wait_for("turn end", |e| turns(e) == 1);
+    wait_status(&idle, ChatStatus::Idle);
+    assert_eq!(idle.sup.close_idle_chats(), 1);
+    assert!(idle.sup.child_pids().is_empty());
+}

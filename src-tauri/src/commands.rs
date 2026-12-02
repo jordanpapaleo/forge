@@ -62,6 +62,9 @@ pub fn workspace_delete(state: State<'_, AppState>, id: String) -> CmdResult<()>
     for chat in state.store.list_chats(&id).map_err(err)? {
         state.supervisor.close_chat(&chat.id);
     }
+    // Its shells and dev server, and its folder watcher.
+    state.pty.close_workspace(&id);
+    state.watchers.lock().unwrap().remove(&id);
     state.store.delete_workspace(&id).map_err(err)
 }
 
@@ -209,4 +212,235 @@ pub fn workspace_open_in_vscode(state: State<'_, AppState>, workspace_id: String
 #[tauri::command(async)]
 pub fn claude_status() -> forge_core::runtime::claude::status::ClaudeStatus {
     forge_core::runtime::claude::status::check(&forge_core::env::login_path())
+}
+
+fn folder_path(state: &AppState, folder_id: &str) -> CmdResult<PathBuf> {
+    let ws = state
+        .store
+        .get_workspace(&state.store.folder_workspace(folder_id).map_err(err)?)
+        .map_err(err)?;
+    ws.folders
+        .into_iter()
+        .find(|f| f.id == folder_id)
+        .map(|f| f.path)
+        .ok_or_else(|| format!("folder {folder_id} not found"))
+}
+
+#[tauri::command(async)]
+pub fn git_changes(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> CmdResult<Vec<forge_core::views::FolderChangesView>> {
+    let ws = state.store.get_workspace(&workspace_id).map_err(err)?;
+    Ok(ws
+        .folders
+        .iter()
+        .map(|f| forge_core::views::FolderChangesView {
+            folder_id: f.id.clone(),
+            name: f
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: f.path.display().to_string(),
+            changes: forge_core::git::changes(&f.path),
+        })
+        .collect())
+}
+
+#[tauri::command(async)]
+pub fn git_file_diff(
+    state: State<'_, AppState>,
+    folder_id: String,
+    path: String,
+) -> CmdResult<forge_core::git::FileDiff> {
+    Ok(forge_core::git::file_diff(
+        &folder_path(&state, &folder_id)?,
+        &path,
+    ))
+}
+
+#[tauri::command(async)]
+pub fn git_commit_push(
+    state: State<'_, AppState>,
+    folder_id: String,
+    paths: Vec<String>,
+    message: String,
+) -> CmdResult<forge_core::git::CommitResult> {
+    forge_core::git::commit_and_push(&folder_path(&state, &folder_id)?, &paths, &message)
+}
+
+#[tauri::command(async)]
+pub fn term_open(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    kind: forge_core::pty::TermKind,
+) -> CmdResult<forge_core::pty::SessionInfo> {
+    let ws = state.store.get_workspace(&workspace_id).map_err(err)?;
+    let primary = ws
+        .folders
+        .first()
+        .ok_or("This workspace has no folders.")?
+        .path
+        .clone();
+    let command = match kind {
+        forge_core::pty::TermKind::Dev => Some(
+            ws.dev_command
+                .clone()
+                .filter(|c| !c.trim().is_empty())
+                .ok_or("This workspace has no dev server command.")?,
+        ),
+        forge_core::pty::TermKind::User => None,
+    };
+    state.pty.open(forge_core::pty::OpenSpec {
+        workspace_id,
+        cwd: primary,
+        kind,
+        command,
+        shell: None,
+        path_env: forge_core::env::login_path(),
+    })
+}
+
+#[tauri::command(async)]
+pub fn term_write(state: State<'_, AppState>, id: String, data: String) -> CmdResult<()> {
+    state.pty.write(&id, &data)
+}
+
+#[tauri::command(async)]
+pub fn term_resize(state: State<'_, AppState>, id: String, cols: u16, rows: u16) -> CmdResult<()> {
+    state.pty.resize(&id, cols, rows)
+}
+
+#[tauri::command(async)]
+pub fn term_close(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    state.pty.close(&id)
+}
+
+#[tauri::command(async)]
+pub fn term_list(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> CmdResult<Vec<forge_core::pty::SessionInfo>> {
+    Ok(state.pty.list(&workspace_id))
+}
+
+#[tauri::command(async)]
+pub fn term_buffer(state: State<'_, AppState>, id: String) -> CmdResult<String> {
+    state.pty.buffer(&id)
+}
+
+#[tauri::command(async)]
+pub fn files_list(
+    state: State<'_, AppState>,
+    folder_id: String,
+    dir: Option<String>,
+) -> CmdResult<Vec<forge_core::files::Entry>> {
+    forge_core::files::list_dir(
+        &folder_path(&state, &folder_id)?,
+        dir.as_deref().unwrap_or(""),
+    )
+}
+
+#[tauri::command(async)]
+pub fn file_preview(
+    state: State<'_, AppState>,
+    folder_id: String,
+    path: String,
+) -> CmdResult<forge_core::files::Preview> {
+    forge_core::files::preview(&folder_path(&state, &folder_id)?, &path)
+}
+
+#[tauri::command(async)]
+pub fn file_open_in_vscode(
+    state: State<'_, AppState>,
+    folder_id: String,
+    path: String,
+) -> CmdResult<()> {
+    let full = folder_path(&state, &folder_id)?.join(&path);
+    let path_env = forge_core::env::login_path();
+    let ok = match forge_core::env::which("code", &path_env) {
+        Some(code) => std::process::Command::new(code)
+            .arg("-g")
+            .arg(&full)
+            .env("PATH", &path_env)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false),
+        None => std::process::Command::new("/usr/bin/open")
+            .args(["-a", "Visual Studio Code"])
+            .arg(&full)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false),
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err("VS Code isn't installed.".into())
+    }
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct FilesChanged {
+    workspace_id: String,
+}
+
+/// Starts watching a workspace's folders (replacing any previous watcher).
+#[tauri::command(async)]
+pub fn workspace_watch<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> CmdResult<()> {
+    use tauri::Emitter;
+    let ws = state.store.get_workspace(&workspace_id).map_err(err)?;
+    let roots = ws.folders.iter().map(|f| f.path.clone()).collect();
+    let id = workspace_id.clone();
+    let watcher =
+        forge_core::watch::Watcher::new(roots, std::time::Duration::from_millis(300), move || {
+            let _ = app.emit(
+                "workspace-files-changed",
+                FilesChanged {
+                    workspace_id: id.clone(),
+                },
+            );
+        })?;
+    state.watchers.lock().unwrap().insert(workspace_id, watcher);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn workspace_unwatch(state: State<'_, AppState>, workspace_id: String) -> CmdResult<()> {
+    state.watchers.lock().unwrap().remove(&workspace_id);
+    Ok(())
+}
+
+fn agents_scan<R: Runtime>(
+    app: &AppHandle<R>,
+) -> CmdResult<forge_core::agents_config::AgentsConfig> {
+    let home = app.path().home_dir().map_err(err)?;
+    Ok(forge_core::agents_config::scan(
+        &home.join(".agents"),
+        &home.join(".claude"),
+    ))
+}
+
+#[tauri::command(async)]
+pub fn agents_config<R: Runtime>(
+    app: AppHandle<R>,
+) -> CmdResult<forge_core::agents_config::AgentsConfig> {
+    agents_scan(&app)
+}
+
+/// Restarts idle chats so their next message reloads ~/.agents. Busy chats
+/// pick it up when they next start.
+#[tauri::command(async)]
+pub fn agents_reload<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+) -> CmdResult<forge_core::agents_config::AgentsConfig> {
+    state.supervisor.close_idle_chats();
+    agents_scan(&app)
 }

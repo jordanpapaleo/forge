@@ -91,6 +91,9 @@ impl ClaudeStreamParser {
             context_window: DEFAULT_CONTEXT_WINDOW,
             cost_usd: 0.0,
             stopped: false,
+            request_input_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
         });
         self.interrupted = false;
         self.thinking_started_at = None;
@@ -238,6 +241,11 @@ impl ClaudeStreamParser {
             context_window,
             cost_usd: v["total_cost_usd"].as_f64().unwrap_or(0.0),
             stopped,
+            request_input_tokens: v["usage"]["input_tokens"].as_u64().unwrap_or(0),
+            cache_read_tokens: v["usage"]["cache_read_input_tokens"].as_u64().unwrap_or(0),
+            cache_write_tokens: v["usage"]["cache_creation_input_tokens"]
+                .as_u64()
+                .unwrap_or(0),
         });
         self.thinking_started_at = None;
         out

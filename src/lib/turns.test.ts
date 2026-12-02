@@ -16,6 +16,9 @@ const turnDone = (
   contextWindow: 100000,
   costUsd: 0.01,
   stopped: false,
+  requestInputTokens: 8,
+  cacheReadTokens: 100,
+  cacheWriteTokens: 20,
   ...over,
 });
 
@@ -78,7 +81,15 @@ it("TurnFinished stops running and records usage; stopped turns are marked", () 
   const turns = reduceEvents([user("x"), turnDone({ stopped: true })]);
   expect(turns[0].status).toBe("done");
   expect(turns[0].stopped).toBe(true);
-  expect(turns[0].usage).toEqual({ inputTokens: 38000, contextWindow: 100000 });
+  expect(turns[0].usage).toEqual({
+    inputTokens: 38000,
+    contextWindow: 100000,
+    requestInputTokens: 8,
+    cacheReadTokens: 100,
+    cacheWriteTokens: 20,
+    outputTokens: 10,
+    costUsd: 0.01,
+  });
 });
 
 it("a runtime error with no running turn attaches to the last turn", () => {

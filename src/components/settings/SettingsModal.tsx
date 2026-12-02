@@ -6,6 +6,7 @@ import { CHAT_SIZE, MONO_FONTS, TERMINAL_SIZE, useSettingsStore } from "../../st
 import { useThemeStore } from "../../store/theme";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
+import { IntegrationsTab } from "./IntegrationsTab";
 import { ModelsTab } from "./ModelsTab";
 
 type Tab = "models" | "integrations" | "typography" | "themes" | "general";
@@ -172,9 +173,7 @@ export function SettingsModal() {
           {tab === "themes" && <ThemesTab />}
           {tab === "typography" && <TypographyTab />}
           {tab === "models" && <ModelsTab />}
-          {tab === "integrations" && (
-            <Placeholder text="Helm, Judgement and MCP servers arrive with the integrations plan." />
-          )}
+          {tab === "integrations" && <IntegrationsTab />}
           {tab === "general" && (
             <Placeholder text="General options arrive with the providers & setup plan." />
           )}

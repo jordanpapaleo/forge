@@ -6,6 +6,8 @@ import { SettingsModal } from "./components/settings/SettingsModal";
 import { ToastContainer } from "./components/ToastContainer";
 import { NewWorkspaceDialog } from "./components/workspaces/NewWorkspaceDialog";
 import { useShortcuts } from "./hooks/useShortcuts";
+import { useWorkspaceWatch } from "./hooks/useWorkspaceWatch";
+import { listenToTerminals } from "./lib/terminal-events";
 import { listenToChats } from "./store/chat";
 import { useSettingsStore } from "./store/settings";
 import { useThemeStore } from "./store/theme";
@@ -17,6 +19,7 @@ import { MainView } from "./views/MainView";
 /** Loads theme and workspaces, then opens the most recent chat. */
 async function boot() {
   await listenToChats().catch((e) => reportError("Couldn't listen for agent events", e));
+  await listenToTerminals().catch((e) => reportError("Couldn't listen for terminal output", e));
   await useThemeStore
     .getState()
     .load()
@@ -47,6 +50,7 @@ async function boot() {
 
 export default function App() {
   useShortcuts();
+  useWorkspaceWatch();
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const workspaceDialog = useUIStore((s) => (s.newWorkspaceOpen ? "new" : s.editingWorkspaceId));
   useEffect(() => {

@@ -9,6 +9,7 @@ import type { Chat } from "../bindings/Chat";
 import type { SendOptions } from "../bindings/SendOptions";
 import type { StoredEvent } from "../bindings/StoredEvent";
 import { api } from "../lib/api";
+import { emitRefresh } from "../lib/scoped-query";
 import { applyEvent, type Turn } from "../lib/turns";
 import { useWorkspacesStore } from "./workspaces";
 
@@ -69,6 +70,15 @@ function withSession(state: ChatState, stored: StoredEvent): ChatState {
   };
 }
 
+/** The agent may have changed files: refresh that workspace's panel. */
+function refreshWorkspaceOf(chatId: string) {
+  for (const [workspaceId, chats] of Object.entries(
+    useWorkspacesStore.getState().chatsByWorkspace,
+  )) {
+    if (chats.some((c) => c.id === chatId)) emitRefresh(workspaceId);
+  }
+}
+
 export const useChatStore = create<ChatStore>((set, get) => ({
   chats: {},
   open: async (chatId) => {
@@ -83,6 +93,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set({ chats: { ...get().chats, [chatId]: state } });
   },
   receive: (chatId, stored) => {
+    if (stored.event.type === "turnFinished") refreshWorkspaceOf(chatId);
     const current = get().chats[chatId] ?? { ...EMPTY_STATE };
     const next = current.loaded
       ? apply(current, stored)
@@ -97,17 +108,27 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 }));
 
-/** Subscribes once to supervisor events. Returns an unsubscribe function. */
-export async function listenToChats(): Promise<() => void> {
-  const offEvent = await listen<StoredEvent & { chatId: string }>("chat-event", ({ payload }) => {
-    const { chatId, ...stored } = payload;
-    useChatStore.getState().receive(chatId, stored);
-  });
-  const offChat = await listen<Chat>("chat-updated", ({ payload }) => {
-    useWorkspacesStore.getState().upsertChat(payload);
-  });
-  return () => {
-    offEvent();
-    offChat();
-  };
+let listening: Promise<() => void> | null = null;
+
+/**
+ * Subscribes once to supervisor events. Safe to call repeatedly (React
+ * StrictMode runs effects twice in dev): later calls share the first
+ * registration, so no event is applied twice.
+ */
+export function listenToChats(): Promise<() => void> {
+  listening ??= (async () => {
+    const offEvent = await listen<StoredEvent & { chatId: string }>("chat-event", ({ payload }) => {
+      const { chatId, ...stored } = payload;
+      useChatStore.getState().receive(chatId, stored);
+    });
+    const offChat = await listen<Chat>("chat-updated", ({ payload }) => {
+      useWorkspacesStore.getState().upsertChat(payload);
+    });
+    return () => {
+      offEvent();
+      offChat();
+      listening = null;
+    };
+  })();
+  return listening;
 }

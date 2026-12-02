@@ -4,6 +4,7 @@
 import { type ReactNode, useState } from "react";
 import { useWindowWidth } from "../../hooks/useWindowWidth";
 import { LEFT_BOUNDS, RIGHT_BOUNDS, useLayoutStore } from "../../store/layout";
+import { useCurrentPanel, usePanelStore } from "../../store/panel";
 import { AppToolbar } from "./AppToolbar";
 import { IconRail } from "./IconRail";
 import { LeftColumn } from "./LeftColumn";
@@ -19,7 +20,9 @@ export function AppShell({
   children: ReactNode;
   toolbarTrailing?: ReactNode;
 }) {
-  const { leftOpen, leftWidth, rightOpen, rightWidth, resizeLeft, resizeRight } = useLayoutStore();
+  const { leftOpen, leftWidth, resizeLeft } = useLayoutStore();
+  const { open: rightOpen, width: rightWidth, workspaceKey } = useCurrentPanel();
+  const resizeRight = (w: number) => usePanelStore.getState().setWidth(workspaceKey, w);
   const [leftPreview, setLeftPreview] = useState<number | null>(null);
   const [rightPreview, setRightPreview] = useState<number | null>(null);
   const narrow = useWindowWidth() < NARROW_WIDTH;

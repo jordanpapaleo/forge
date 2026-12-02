@@ -2,13 +2,21 @@
 // Command errors arrive from Rust as plain strings; they are rethrown as Error.
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import type { AgentsConfig } from "../bindings/AgentsConfig";
 import type { Attachment } from "../bindings/Attachment";
 import type { Chat } from "../bindings/Chat";
 import type { ClaudeStatus } from "../bindings/ClaudeStatus";
+import type { CommitResult } from "../bindings/CommitResult";
+import type { Entry } from "../bindings/Entry";
+import type { FileDiff } from "../bindings/FileDiff";
+import type { FolderChangesView } from "../bindings/FolderChangesView";
 import type { NewFolder } from "../bindings/NewFolder";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
+import type { Preview } from "../bindings/Preview";
 import type { SendOptions } from "../bindings/SendOptions";
+import type { SessionInfo } from "../bindings/SessionInfo";
 import type { StoredEvent } from "../bindings/StoredEvent";
+import type { TermKind } from "../bindings/TermKind";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -55,6 +63,32 @@ export const api = {
     invoke<Attachment>("attachment_save", { chatId, mediaType, bytes }),
 
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
+  agentsConfig: () => invoke<AgentsConfig>("agents_config"),
+  agentsReload: () => invoke<AgentsConfig>("agents_reload"),
+
+  termOpen: (workspaceId: string, kind: TermKind) =>
+    invoke<SessionInfo>("term_open", { workspaceId, kind }),
+  termWrite: (id: string, data: string) => invoke<null>("term_write", { id, data }),
+  termResize: (id: string, cols: number, rows: number) =>
+    invoke<null>("term_resize", { id, cols, rows }),
+  termClose: (id: string) => invoke<null>("term_close", { id }),
+  termList: (workspaceId: string) => invoke<SessionInfo[]>("term_list", { workspaceId }),
+  termBuffer: (id: string) => invoke<string>("term_buffer", { id }),
+
+  filesList: (folderId: string, dir: string | null) =>
+    invoke<Entry[]>("files_list", { folderId, dir }),
+  filePreview: (folderId: string, path: string) =>
+    invoke<Preview>("file_preview", { folderId, path }),
+  fileOpenInVscode: (folderId: string, path: string) =>
+    invoke<null>("file_open_in_vscode", { folderId, path }),
+  workspaceWatch: (workspaceId: string) => invoke<null>("workspace_watch", { workspaceId }),
+  workspaceUnwatch: (workspaceId: string) => invoke<null>("workspace_unwatch", { workspaceId }),
+
+  gitChanges: (workspaceId: string) => invoke<FolderChangesView[]>("git_changes", { workspaceId }),
+  gitFileDiff: (folderId: string, path: string) =>
+    invoke<FileDiff>("git_file_diff", { folderId, path }),
+  gitCommitPush: (folderId: string, paths: string[], message: string) =>
+    invoke<CommitResult>("git_commit_push", { folderId, paths, message }),
 
   settingsGet: (key: string) => invoke<string | null>("settings_get", { key }),
   settingsSet: (key: string, value: string) => invoke<null>("settings_set", { key, value }),

@@ -47,3 +47,14 @@ impl From<Workspace> for WorkspaceView {
         }
     }
 }
+
+/// One folder's git changes, labelled for the Changes tab.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderChangesView {
+    pub folder_id: String,
+    pub name: String,
+    pub path: String,
+    pub changes: crate::git::FolderChanges,
+}

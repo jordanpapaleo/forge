@@ -31,7 +31,17 @@ export interface Turn {
   liveText: string;
   steps: Step[];
   error?: { message: string; retryable: boolean };
-  usage?: { inputTokens: number; contextWindow: number };
+  usage?: {
+    /** Context size of the turn's last request. */
+    inputTokens: number;
+    contextWindow: number;
+    /** Uncached input over every request in the turn. */
+    requestInputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    outputTokens: number;
+    costUsd: number;
+  };
   stopped?: boolean;
 }
 
@@ -113,7 +123,15 @@ export function applyEvent(turns: Turn[], e: ForgeEvent, at?: string): Turn[] {
     case "turnFinished":
       t.status = "done";
       t.stopped = e.stopped;
-      t.usage = { inputTokens: Number(e.inputTokens), contextWindow: Number(e.contextWindow) };
+      t.usage = {
+        inputTokens: Number(e.inputTokens),
+        contextWindow: Number(e.contextWindow),
+        requestInputTokens: Number(e.requestInputTokens ?? 0),
+        cacheReadTokens: Number(e.cacheReadTokens ?? 0),
+        cacheWriteTokens: Number(e.cacheWriteTokens ?? 0),
+        outputTokens: Number(e.outputTokens),
+        costUsd: Number(e.costUsd),
+      };
       t.liveText = "";
       t.liveThinking = "";
       next[index] = t;

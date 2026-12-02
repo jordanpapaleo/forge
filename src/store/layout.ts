@@ -3,7 +3,7 @@
  */
 import { create } from "zustand";
 
-export type RightTab = "changes" | "terminal" | "browser" | "pr" | "files";
+export type RightTab = "changes" | "terminal" | "browser" | "pr" | "files" | "usage";
 
 export const LEFT_BOUNDS = { min: 200, max: 420, initial: 264 };
 export const RIGHT_BOUNDS = { min: 360, max: 820, initial: 500 };
@@ -48,7 +48,7 @@ function load(): Layout {
       rightWidth: Number.isFinite(saved.rightWidth)
         ? clamp(saved.rightWidth, RIGHT_BOUNDS)
         : DEFAULTS.rightWidth,
-      rightTab: ["changes", "terminal", "browser", "pr", "files"].includes(saved.rightTab)
+      rightTab: ["changes", "terminal", "browser", "pr", "files", "usage"].includes(saved.rightTab)
         ? saved.rightTab
         : DEFAULTS.rightTab,
     };

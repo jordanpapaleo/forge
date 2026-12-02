@@ -33,6 +33,10 @@ pub struct LaunchSpec {
     pub session: SessionMode,
     pub model: Option<String>,
     pub mode: AgentMode,
+    /// Plugins to load (Forge's ~/.agents plugin).
+    pub plugin_dirs: Vec<PathBuf>,
+    /// Extra instructions (~/.agents/AGENTS.md when CLAUDE.md doesn't import it).
+    pub system_prompt_file: Option<PathBuf>,
 }
 
 pub const NOT_INSTALLED: &str =
@@ -75,6 +79,15 @@ pub fn claude_args(spec: &LaunchSpec) -> Vec<String> {
     }
     if let Some(model) = &spec.model {
         args.extend(["--model".into(), model.clone()]);
+    }
+    for dir in &spec.plugin_dirs {
+        args.extend(["--plugin-dir".into(), dir.to_string_lossy().into_owned()]);
+    }
+    if let Some(file) = &spec.system_prompt_file {
+        args.extend([
+            "--append-system-prompt-file".into(),
+            file.to_string_lossy().into_owned(),
+        ]);
     }
     if let Some(settings) = sandbox_settings(&spec.read_only) {
         args.extend(["--settings".into(), settings.to_string()]);
@@ -131,7 +144,24 @@ mod tests {
             session: SessionMode::New("11111111-2222-3333-4444-555555555555".into()),
             model: None,
             mode: AgentMode::Agent,
+            plugin_dirs: vec![],
+            system_prompt_file: None,
         }
+    }
+
+    #[test]
+    fn plugin_dirs_and_system_prompt_file_are_passed() {
+        let mut s = spec();
+        assert!(!claude_args(&s).contains(&"--plugin-dir".to_string()));
+        assert!(!claude_args(&s).contains(&"--append-system-prompt-file".to_string()));
+        s.plugin_dirs = vec!["/app/agents-plugin".into()];
+        s.system_prompt_file = Some("/home/.agents/AGENTS.md".into());
+        let args = claude_args(&s);
+        assert_eq!(after(&args, "--plugin-dir"), vec!["/app/agents-plugin"]);
+        assert_eq!(
+            after(&args, "--append-system-prompt-file"),
+            vec!["/home/.agents/AGENTS.md"]
+        );
     }
 
     fn after<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {

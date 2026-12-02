@@ -37,6 +37,22 @@ pub fn run() {
             commands::chat_events,
             commands::workspace_open_in_vscode,
             commands::claude_status,
+            commands::git_changes,
+            commands::git_file_diff,
+            commands::git_commit_push,
+            commands::term_open,
+            commands::term_write,
+            commands::term_resize,
+            commands::term_close,
+            commands::term_list,
+            commands::term_buffer,
+            commands::files_list,
+            commands::file_preview,
+            commands::file_open_in_vscode,
+            commands::workspace_watch,
+            commands::workspace_unwatch,
+            commands::agents_config,
+            commands::agents_reload,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Forge");
@@ -45,6 +61,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             if let Some(state) = app.try_state::<state::AppState>() {
                 state.supervisor.shutdown_all();
+                state.pty.close_all();
             }
         }
     });

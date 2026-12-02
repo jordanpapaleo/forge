@@ -145,6 +145,9 @@ impl Store {
                     context_window: 0,
                     cost_usd: 0.0,
                     stopped: true,
+                    request_input_tokens: 0,
+                    cache_read_tokens: 0,
+                    cache_write_tokens: 0,
                 }],
             )?;
             self.set_chat_status(id, ChatStatus::Idle)?;

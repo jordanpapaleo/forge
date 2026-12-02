@@ -5,6 +5,7 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Step, Turn } from "../../lib/turns";
+import { currentWorkspaceKey, openPanel, usePanelStore } from "../../store/panel";
 import { reportError } from "../../store/toast";
 
 function Prose({ text }: { text: string }) {
@@ -99,6 +100,19 @@ function StepsCard({ steps }: { steps: Step[] }) {
               </span>
               {s.linesAdded > 0 && <span className="text-success">+{s.linesAdded}</span>}
               {s.linesRemoved > 0 && <span className="text-error">−{s.linesRemoved}</span>}
+              {s.kind === "Terminal" && (
+                <button
+                  type="button"
+                  aria-label={`Open ${s.target} in Terminal`}
+                  className="text-[11px] text-primary hover:underline"
+                  onClick={() => {
+                    openPanel("terminal");
+                    usePanelStore.getState().setTerminal(currentWorkspaceKey(), "agent");
+                  }}
+                >
+                  Open
+                </button>
+              )}
             </div>
             {s.status === "Failed" && s.output && (
               <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-base-200 p-2 font-mono text-[11px]">

@@ -4,9 +4,11 @@ import { useEffect, useRef } from "react";
 import type { Attachment } from "../../bindings/Attachment";
 import type { SendOptions } from "../../bindings/SendOptions";
 import type { Turn } from "../../lib/turns";
+import { contextPercent, summarizeUsage } from "../../lib/usage";
 import { useChatStore } from "../../store/chat";
 import { reportError } from "../../store/toast";
 import { AgentTurn } from "./AgentTurn";
+import { ChatMenu } from "./ChatMenu";
 import { Composer } from "./Composer";
 import { UserBubble } from "./UserBubble";
 
@@ -64,23 +66,20 @@ export function ChatView({ chatId }: { chatId: string }) {
     if (last) doSend(last.text, last.attachments, lastOptions.current);
   }
 
-  const usage = [...turns].reverse().find((t) => t.usage)?.usage;
-  const contextPercent = usage?.contextWindow
-    ? Math.round((usage.inputTokens / usage.contextWindow) * 100)
-    : null;
+  const summary = summarizeUsage(turns);
+  const contextPct = summary?.contextWindow ? contextPercent(summary) : null;
   const session = chat?.session;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {session && (
-        <div
-          className="shrink-0 border-b border-subtle px-6 py-1.5 text-[11px] text-muted"
-          title={session.skills.join(", ")}
-        >
-          Claude Code · {session.model} · {session.skills.length} skills ·{" "}
-          {session.mcpServers.length} MCP
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-2 border-b border-subtle px-6 py-1 text-[11px] text-muted">
+        <span className="min-w-0 flex-1 truncate" title={session?.skills.join(", ")}>
+          {session
+            ? `Claude Code · ${session.model} · ${session.skills.length} skills · ${session.mcpServers.length} MCP`
+            : "Claude Code"}
+        </span>
+        <ChatMenu chatId={chatId} />
+      </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto"
         style={{ fontSize: "var(--chat-font-size, 14px)" }}
@@ -113,7 +112,7 @@ export function ChatView({ chatId }: { chatId: string }) {
             </button>
           </div>
         )}
-        <Composer chatId={chatId} contextPercent={contextPercent} onSend={doSend} />
+        <Composer chatId={chatId} contextPercent={contextPct} onSend={doSend} />
       </div>
     </div>
   );

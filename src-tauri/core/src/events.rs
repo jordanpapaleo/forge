@@ -98,6 +98,16 @@ pub enum ForgeEvent {
         context_window: u64,
         cost_usd: f64,
         stopped: bool,
+        /// Input tokens over every request in the turn (uncached part).
+        #[serde(default)]
+        #[ts(type = "number")]
+        request_input_tokens: u64,
+        #[serde(default)]
+        #[ts(type = "number")]
+        cache_read_tokens: u64,
+        #[serde(default)]
+        #[ts(type = "number")]
+        cache_write_tokens: u64,
     },
     RuntimeError {
         message: String,
@@ -169,6 +179,9 @@ mod tests {
                 context_window: 200_000,
                 cost_usd: 0.01,
                 stopped: false,
+                request_input_tokens: 8,
+                cache_read_tokens: 100,
+                cache_write_tokens: 20,
             },
             ForgeEvent::RuntimeError {
                 message: "nope".into(),

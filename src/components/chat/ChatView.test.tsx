@@ -52,6 +52,9 @@ it("the running bar shows while running; Stop and ⌃C both stop", async () => {
         contextWindow: 10,
         costUsd: 0,
         stopped: false,
+        requestInputTokens: 1,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
       },
     }),
   );
