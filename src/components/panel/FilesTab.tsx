@@ -12,7 +12,6 @@ import type { WorkspaceView } from "../../bindings/WorkspaceView";
 import { api } from "../../lib/api";
 import { onRefresh } from "../../lib/scoped-query";
 import { reportError } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
 import { basename } from "../layout/LeftColumn";
 import { ContextMenu } from "../menu/ContextMenu";
 import { useChatTouchedPaths } from "./ChangesTab";
@@ -221,14 +220,6 @@ export function FilesTab({
             />
           );
         })}
-        <button
-          type="button"
-          className="mx-2 mt-1 flex items-center gap-1 text-[12px] text-primary hover:underline"
-          onClick={() => useUIStore.getState().editWorkspace(workspace.id)}
-        >
-          <Icon icon="uil:folder-plus" className="h-4 w-4" aria-hidden="true" />
-          Add folder to workspace
-        </button>
       </div>
       {selected && <PreviewPane selected={selected} />}
       {menu && (

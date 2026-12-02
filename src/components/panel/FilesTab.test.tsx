@@ -130,10 +130,10 @@ it("a file's context menu opens in VS Code, reveals, and copies the path", async
   expect(writeText).toHaveBeenCalledWith("/code/reno-fitness-lab/README.md");
 });
 
-it("Add folder to workspace opens the workspace editor", async () => {
+it("has no Add folder to workspace button (that lives in Edit workspace)", async () => {
   render(<FilesTab workspace={workspace()} changes={changes} />);
-  await userEvent.click(screen.getByRole("button", { name: "Add folder to workspace" }));
-  expect(useUIStore.getState().editingWorkspaceId).toBe("w1");
+  await screen.findByRole("treeitem", { name: /README\.md/ });
+  expect(screen.queryByRole("button", { name: "Add folder to workspace" })).not.toBeInTheDocument();
 });
 
 it("re-lists folders when the workspace is refreshed (new files appear)", async () => {
