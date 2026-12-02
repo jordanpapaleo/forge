@@ -24,8 +24,15 @@ pub fn version() -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// release.sh bumps package.json, tauri.conf.json and Cargo.toml together.
     #[test]
-    fn version_matches_cargo() {
-        assert_eq!(super::version(), "0.1.0");
+    fn version_matches_package_json_and_tauri_conf() {
+        for (file, text) in [
+            ("package.json", include_str!("../../../package.json")),
+            ("tauri.conf.json", include_str!("../../tauri.conf.json")),
+        ] {
+            let json: serde_json::Value = serde_json::from_str(text).unwrap();
+            assert_eq!(json["version"], super::version(), "{file}");
+        }
     }
 }

@@ -2,17 +2,27 @@
 
 mod commands;
 mod state;
+mod update_check;
 
-use tauri::{Manager, RunEvent};
+use tauri::menu::{Menu, MenuItem};
+use tauri::{Emitter, Manager, RunEvent};
 
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let state = state::AppState::open(app.handle())?;
             app.manage(state);
+            app.set_menu(app_menu(app.handle())?)?;
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == CHECK_FOR_UPDATES {
+                let _ = app.emit("check-for-updates", ());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::theme_get,
@@ -68,6 +78,7 @@ pub fn run() {
             commands::git_commits_since,
             commands::gh_sign_in,
             commands::chat_set_pr,
+            update_check::fetch_update_document,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Forge");
@@ -83,4 +94,22 @@ pub fn run() {
             }
         }
     });
+}
+
+const CHECK_FOR_UPDATES: &str = "check_for_updates";
+
+/// The standard menu, with Check for Updates… after About in the app menu.
+fn app_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::default(app)?;
+    if let Some(app_submenu) = menu.items()?.first().and_then(|i| i.as_submenu().cloned()) {
+        let item = MenuItem::with_id(
+            app,
+            CHECK_FOR_UPDATES,
+            "Check for Updates…",
+            true,
+            None::<&str>,
+        )?;
+        app_submenu.insert(&item, 1)?;
+    }
+    Ok(menu)
 }

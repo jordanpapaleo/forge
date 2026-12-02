@@ -6,6 +6,7 @@ import { CHAT_SIZE, MONO_FONTS, TERMINAL_SIZE, useSettingsStore } from "../../st
 import { useThemeStore } from "../../store/theme";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
+import { GeneralTab } from "./GeneralTab";
 import { GitTab } from "./GitTab";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { ModelsTab } from "./ModelsTab";
@@ -20,10 +21,6 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "themes", label: "Themes", icon: "uil:star" },
   { id: "general", label: "General", icon: "uil:cog" },
 ];
-
-function Placeholder({ text }: { text: string }) {
-  return <p className="text-sm text-muted">{text}</p>;
-}
 
 function ThemesTab() {
   const themeId = useThemeStore((s) => s.themeId);
@@ -180,9 +177,7 @@ export function SettingsModal() {
           {tab === "models" && <ModelsTab />}
           {tab === "git" && <GitTab />}
           {tab === "integrations" && <IntegrationsTab />}
-          {tab === "general" && (
-            <Placeholder text="General options arrive with the providers & setup plan." />
-          )}
+          {tab === "general" && <GeneralTab />}
         </div>
       </div>
     </div>

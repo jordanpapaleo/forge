@@ -75,6 +75,9 @@ export const api = {
   codexSignInCancel: () => invoke<null>("codex_sign_in_cancel"),
   codexSignInUrl: () => invoke<string | null>("codex_sign_in_url"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
+  /** A GitHub release document for Check for Updates (status + body; the backend follows redirects). */
+  fetchUpdateDocument: (url: string) =>
+    invoke<{ status: number; body: string }>("fetch_update_document", { url }),
   agentsConfig: () => invoke<AgentsConfig>("agents_config"),
   agentsReload: () => invoke<AgentsConfig>("agents_reload"),
 

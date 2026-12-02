@@ -13,6 +13,7 @@ import { useSettingsStore } from "./store/settings";
 import { useThemeStore } from "./store/theme";
 import { reportError } from "./store/toast";
 import { useUIStore } from "./store/ui";
+import { listenForUpdateChecks } from "./store/updates";
 import { useWorkspacesStore } from "./store/workspaces";
 import { MainView } from "./views/MainView";
 
@@ -20,6 +21,7 @@ import { MainView } from "./views/MainView";
 async function boot() {
   await listenToChats().catch((e) => reportError("Couldn't listen for agent events", e));
   await listenToTerminals().catch((e) => reportError("Couldn't listen for terminal output", e));
+  await listenForUpdateChecks().catch((e) => reportError("Couldn't listen for update checks", e));
   await useThemeStore
     .getState()
     .load()
