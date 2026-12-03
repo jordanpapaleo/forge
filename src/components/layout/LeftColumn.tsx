@@ -111,37 +111,54 @@ function WorkspaceNode({ workspace }: { workspace: WorkspaceView }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const running = chats.some((c) => c.status === "running");
   const onError = (what: string) => (e: unknown) => reportError(what, e);
+  const newChat = () => {
+    // Show the new chat under its workspace.
+    useWorkspacesStore.setState((s) => ({ expanded: { ...s.expanded, [workspace.id]: true } }));
+    useWorkspacesStore.getState().createChat(workspace.id).catch(onError("Couldn't start a chat"));
+  };
   return (
     <div>
-      <button
-        type="button"
-        className="nav-row font-medium"
-        aria-expanded={expanded}
-        onClick={() => toggle(workspace.id)}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setMenu({ x: e.clientX, y: e.clientY });
-        }}
-      >
-        <Icon
-          icon={expanded ? "uil:angle-down" : "uil:angle-right"}
-          className="h-4 w-4 shrink-0 text-muted"
-          aria-hidden="true"
-        />
-        <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-        {running && !expanded && (
-          <span aria-hidden="true" className="loading loading-spinner h-3 w-3 text-primary" />
-        )}
-        <span className="shrink-0 text-[11px] font-normal text-muted">
-          {folderCount(workspace.folders.length)}
-        </span>
-      </button>
+      <div className="group flex items-center">
+        <button
+          type="button"
+          className="nav-row min-w-0 flex-1 font-medium"
+          aria-expanded={expanded}
+          onClick={() => toggle(workspace.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY });
+          }}
+        >
+          <Icon
+            icon={expanded ? "uil:angle-down" : "uil:angle-right"}
+            className="h-4 w-4 shrink-0 text-muted"
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+          {running && !expanded && (
+            <span aria-hidden="true" className="loading loading-spinner h-3 w-3 text-primary" />
+          )}
+          <span className="shrink-0 text-[11px] font-normal text-muted">
+            {folderCount(workspace.folders.length)}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={`New chat in ${workspace.name}`}
+          title={`New chat in ${workspace.name}`}
+          className="workspace-toolbar-button ml-0.5 h-6 w-6 shrink-0"
+          onClick={newChat}
+        >
+          <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
       {menu && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
           items={[
+            { kind: "action", label: "New chat", onClick: newChat },
             {
               kind: "action",
               label: "Edit workspace…",

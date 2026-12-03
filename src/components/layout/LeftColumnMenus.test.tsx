@@ -40,7 +40,7 @@ it("right-clicking a workspace shows its menu", () => {
   render(<LeftColumn />);
   fireEvent.contextMenu(workspaceRow());
   const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
-  expect(items).toEqual(["Edit workspace…", "Open in VS Code", "Delete workspace…"]);
+  expect(items).toEqual(["New chat", "Edit workspace…", "Open in VS Code", "Delete workspace…"]);
   expect(screen.getByRole("menu")).toHaveClass("bg-base-200");
 });
 

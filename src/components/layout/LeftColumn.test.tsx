@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -120,4 +120,32 @@ it("an OpenAI chat is labeled with its model family", () => {
   });
   render(<LeftColumn />);
   expect(screen.getAllByLabelText("Runtime: OpenAI")).toHaveLength(1);
+});
+
+it("each workspace row has its own New chat button", async () => {
+  const createChat = vi.fn(async () => chat());
+  const w2 = workspace({ id: "w2", name: "helm" });
+  useWorkspacesStore.setState({
+    workspaces: [workspace(), w2],
+    chatsByWorkspace: { w1: [], w2: [] },
+    expanded: {},
+    createChat,
+  });
+  render(<LeftColumn />);
+  await userEvent.click(screen.getByRole("button", { name: "New chat in helm" }));
+  expect(createChat).toHaveBeenCalledWith("w2");
+  expect(useWorkspacesStore.getState().expanded.w2).toBe(true);
+});
+
+it("a workspace's right-click menu also offers New chat", async () => {
+  const createChat = vi.fn(async () => chat());
+  useWorkspacesStore.setState({
+    workspaces: [workspace()],
+    chatsByWorkspace: { w1: [] },
+    createChat,
+  });
+  render(<LeftColumn />);
+  fireEvent.contextMenu(screen.getByRole("button", { name: /^reno-fitness-lab/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
+  expect(createChat).toHaveBeenCalledWith("w1");
 });
