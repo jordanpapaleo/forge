@@ -90,3 +90,13 @@ it("shows the app name at the top of the left nav", () => {
   const nav = screen.getByRole("navigation", { name: "Workspaces" });
   expect(within(nav).getByText("Forge")).toHaveClass("font-semibold", "px-2", "py-2");
 });
+
+it("shows the main area as one pane titled after the current screen, with its actions off", () => {
+  setWidth(1440);
+  render(<AppShell>main</AppShell>);
+  const pane = screen.getByRole("region", { name: "Home" });
+  expect(within(pane).getByText("main")).toBeInTheDocument();
+  for (const name of ["Split right", "Split down", "Expand pane", "Close pane"]) {
+    expect(within(pane).getByRole("button", { name })).toBeDisabled();
+  }
+});

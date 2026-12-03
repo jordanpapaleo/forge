@@ -2,7 +2,13 @@
  * Panel layout. The left panel (open/width) is shared Voltron state saved in
  * localStorage; the right panel is per workspace (see ./panel.ts).
  */
-import { clampWidth, createPanelLayout, DEFAULT_BOUNDS } from "@jordanpapaleo/voltron-ui";
+import {
+  clampWidth,
+  createPaneLayout,
+  createPanelLayout,
+  DEFAULT_BOUNDS,
+  singlePane,
+} from "@jordanpapaleo/voltron-ui";
 
 export type RightTab = "todo" | "changes" | "terminal" | "browser" | "pr" | "files" | "usage";
 
@@ -28,3 +34,9 @@ export function createForgeLayout() {
 }
 
 export const forgeLayout = createForgeLayout();
+
+/** The center pane workspace. One pane for now; splitting arrives per content type. */
+export const forgePanes = createPaneLayout({
+  storageKey: "forge.panes",
+  initial: singlePane("main"),
+});

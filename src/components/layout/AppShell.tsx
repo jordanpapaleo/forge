@@ -1,16 +1,39 @@
 // Workspace frame, composed from Voltron UI: toolbar on top, a resizable left
 // column (or its icon rail when closed), the main area, and the per-workspace
 // right panel. Below 900px both side panels hide.
-import { AppFrame, Main, SidePanel, usePanelLayout } from "@jordanpapaleo/voltron-ui";
+import {
+  AppFrame,
+  Main,
+  Pane,
+  PaneWorkspace,
+  SidePanel,
+  usePanelLayout,
+} from "@jordanpapaleo/voltron-ui";
 import type { ReactNode } from "react";
-import { forgeLayout, RIGHT_BOUNDS } from "../../store/layout";
+import { forgeLayout, forgePanes, RIGHT_BOUNDS } from "../../store/layout";
 import { useCurrentPanel, usePanelStore } from "../../store/panel";
+import { useUIStore } from "../../store/ui";
+import { useWorkspacesStore } from "../../store/workspaces";
 import { AppToolbar } from "./AppToolbar";
 import { IconRail } from "./IconRail";
 import { LeftColumn } from "./LeftColumn";
 import { RightPanel } from "./RightPanel";
 
 export const NARROW_WIDTH = 900;
+
+/** The main pane's title and context: the chat, or the workspace, or Home. */
+function useMainPaneTitle(): { title: string; context?: string } {
+  const entry = useUIStore((s) => s.history[s.index]);
+  const workspaces = useWorkspacesStore((s) => s.workspaces);
+  const chats = useWorkspacesStore((s) => s.chatsByWorkspace);
+  if (entry.view === "home") return { title: "Home" };
+  const workspace = workspaces.find((w) => w.id === entry.workspaceId)?.name;
+  if (entry.view === "chat") {
+    const chat = chats[entry.workspaceId]?.find((c) => c.id === entry.chatId)?.title;
+    return { title: chat ?? "Chat", context: workspace };
+  }
+  return { title: workspace ?? "Workspace" };
+}
 
 export function AppShell({
   children,
@@ -20,6 +43,7 @@ export function AppShell({
   toolbarTrailing?: ReactNode;
 }) {
   const layout = usePanelLayout(forgeLayout);
+  const pane = useMainPaneTitle();
   const { open: rightOpen, width: rightWidth, workspaceKey } = useCurrentPanel();
   return (
     <AppFrame collapseBelow={NARROW_WIDTH}>
@@ -28,7 +52,15 @@ export function AppShell({
         <SidePanel {...layout.panel("left")} collapsed={<IconRail />}>
           <LeftColumn />
         </SidePanel>
-        <Main>{children}</Main>
+        <Main className="p-1">
+          <PaneWorkspace layout={forgePanes}>
+            {() => (
+              <Pane title={pane.title} context={pane.context}>
+                {children}
+              </Pane>
+            )}
+          </PaneWorkspace>
+        </Main>
         <SidePanel
           side="right"
           open={rightOpen}
