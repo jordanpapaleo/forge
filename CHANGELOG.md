@@ -1,3 +1,10 @@
+## v0.4.0 — 2026-12-02
+
+- feat: Compact conversation from the Usage tab
+- feat: steer a running chat without interrupting it
+- feat: the Forge anvil app icon
+- feat: a New chat button on every workspace
+
 ## v0.3.2 — 2026-12-02
 
 - feat: To do — what AI needs from you, editable by agents
