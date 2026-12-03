@@ -1,6 +1,6 @@
 cask "forge" do
-  version "0.3.2"
-  sha256 "1cd8fa5712533f5d595648e341d4afc24a1906b0c62fa2dd3d9fa382103ed40e"
+  version "0.4.0"
+  sha256 "b6c7096127e0e263ed8689f29ee294980ff9cf236681f831c6916de87e763659"
 
   url "https://github.com/jordanpapaleo/forge/releases/download/v#{version}/Forge_aarch64.dmg"
   name "Forge"
