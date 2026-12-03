@@ -1,32 +1,34 @@
-import { createLayoutStore, LEFT_BOUNDS } from "./layout";
+import { createForgeLayout, LEFT_BOUNDS } from "./layout";
 
-it("uses the design defaults", () => {
-  const s = createLayoutStore().getState();
-  expect(s.leftOpen).toBe(true);
-  expect(s.leftWidth).toBe(264);
-  expect(s.rightOpen).toBe(true);
-  expect(s.rightWidth).toBe(500);
-  expect(s.rightTab).toBe("terminal");
+beforeEach(() => localStorage.clear());
+
+it("uses the design defaults for the left panel", () => {
+  expect(createForgeLayout().getState()).toEqual({ left: { open: true, width: 264 } });
+  expect(createForgeLayout().bounds("left")).toEqual(LEFT_BOUNDS);
 });
 
-it("persists toggles and widths across store re-creation", () => {
-  const a = createLayoutStore();
-  a.getState().toggleLeft();
-  a.getState().resizeLeft(300);
-  a.getState().setRightTab("changes");
-  const b = createLayoutStore().getState();
-  expect(b.leftOpen).toBe(false);
-  expect(b.leftWidth).toBe(300);
-  expect(b.rightTab).toBe("changes");
+it("persists toggles and widths across re-creation", () => {
+  const a = createForgeLayout();
+  a.toggle("left");
+  a.resize("left", 300);
+  expect(createForgeLayout().getState().left).toEqual({ open: false, width: 300 });
 });
 
 it("clamps the left width", () => {
-  const s = createLayoutStore();
-  s.getState().resizeLeft(5000);
-  expect(s.getState().leftWidth).toBe(LEFT_BOUNDS.max);
+  const layout = createForgeLayout();
+  layout.resize("left", 5000);
+  expect(layout.getState().left?.width).toBe(LEFT_BOUNDS.max);
+});
+
+it("carries over the left panel from the old forge.layout format", () => {
+  localStorage.setItem(
+    "forge.layout",
+    JSON.stringify({ leftOpen: false, leftWidth: 333, rightOpen: true, rightWidth: 600 }),
+  );
+  expect(createForgeLayout().getState().left).toEqual({ open: false, width: 333 });
 });
 
 it("survives garbage in storage", () => {
-  localStorage.setItem("forge.layout", "{not json");
-  expect(createLayoutStore().getState().leftWidth).toBe(264);
+  localStorage.setItem("forge.panels", "{not json");
+  expect(createForgeLayout().getState().left?.width).toBe(264);
 });

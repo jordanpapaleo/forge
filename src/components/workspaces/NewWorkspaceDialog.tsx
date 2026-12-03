@@ -146,7 +146,7 @@ export function NewWorkspaceDialog() {
                     </label>
                     <button
                       type="button"
-                      className="workspace-toolbar-button h-6 w-6"
+                      className="vt-icon-button h-6 w-6"
                       aria-label={`Remove ${label}`}
                       onClick={() => setFolders((cur) => cur.filter((x) => x.path !== f.path))}
                     >
@@ -180,7 +180,7 @@ export function NewWorkspaceDialog() {
                 </button>
                 <button
                   type="button"
-                  className="workspace-toolbar-button h-6 w-6"
+                  className="vt-icon-button h-6 w-6"
                   aria-label="Remove notes folder"
                   onClick={() => {
                     setNotesPath(null);

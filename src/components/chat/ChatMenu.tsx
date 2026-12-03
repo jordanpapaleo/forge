@@ -108,7 +108,7 @@ export function ChatMenu({ chatId }: { chatId: string }) {
         type="button"
         aria-label="Chat menu"
         aria-haspopup="menu"
-        className="workspace-toolbar-button h-7 w-7"
+        className="vt-icon-button h-7 w-7"
         onClick={() => {
           const r = ref.current?.getBoundingClientRect();
           setAt({ x: (r?.right ?? 0) - 200, y: (r?.bottom ?? 0) + 4 });
@@ -128,7 +128,7 @@ export function ChatMenu({ chatId }: { chatId: string }) {
             <button
               type="button"
               aria-label="Close"
-              className="workspace-toolbar-button h-6 w-6"
+              className="vt-icon-button h-6 w-6"
               onClick={() => setShowSkills(false)}
             >
               <Icon icon="uil:times" className="h-4 w-4" aria-hidden="true" />

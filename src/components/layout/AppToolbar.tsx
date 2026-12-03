@@ -1,15 +1,15 @@
 // Title-bar strip: panel toggles, Back/Forward, and the workspace / chat breadcrumb.
 // Layout and controls match Helm's and Judgement's AppToolbar.
 import { Icon } from "@iconify/react";
+import { IconButton, PanelToggle, Toolbar, usePanelLayout } from "@jordanpapaleo/voltron-ui";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../../lib/api";
 import { useScopedQuery } from "../../lib/scoped-query";
-import { useLayoutStore } from "../../store/layout";
+import { forgeLayout } from "../../store/layout";
 import { useCurrentPanel, usePanelStore } from "../../store/panel";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { PanelIcon } from "./PanelIcons";
 
 function Breadcrumb() {
   const entry = useUIStore((s) => s.history[s.index]);
@@ -126,17 +126,14 @@ function OpenInVsCode() {
   if (entry.view === "home") return null;
   const workspaceId = entry.workspaceId;
   return (
-    <button
-      type="button"
-      title="Open in VS Code"
-      aria-label="Open in VS Code"
-      className="workspace-toolbar-button"
+    <IconButton
+      label="Open in VS Code"
       onClick={() =>
         api.workspaceOpenInVscode(workspaceId).catch((e) => reportError("Couldn't open VS Code", e))
       }
     >
       <Icon icon="uil:external-link-alt" width={18} height={18} aria-hidden="true" />
-    </button>
+    </IconButton>
   );
 }
 
@@ -146,70 +143,33 @@ export function AppToolbar({ trailing }: { trailing?: React.ReactNode }) {
   const goBack = useUIStore((s) => s.goBack);
   const goForward = useUIStore((s) => s.goForward);
   const closeFlyout = useUIStore((s) => s.closeFlyout);
-  const { leftOpen, toggleLeft } = useLayoutStore();
+  const layout = usePanelLayout(forgeLayout);
   const { open: rightOpen, workspaceKey } = useCurrentPanel();
   const toggleRight = () => usePanelStore.getState().setOpen(workspaceKey, !rightOpen);
-  const macOS = /Mac/.test(navigator.platform);
   return (
-    <div
-      role="toolbar"
-      aria-label="Workspace"
-      data-tauri-drag-region
-      className={`flex h-10 shrink-0 select-none items-center gap-1 border-b border-subtle pr-2 ${macOS ? "pl-[84px]" : "pl-2"}`}
-    >
-      <button
-        type="button"
-        title="Toggle left panel"
-        aria-label="Toggle left panel"
-        aria-pressed={leftOpen}
-        onClick={() => {
+    <Toolbar>
+      <PanelToggle
+        {...layout.toggle("left")}
+        onToggle={() => {
           closeFlyout();
-          toggleLeft();
+          forgeLayout.toggle("left");
         }}
-        className="workspace-toolbar-button mr-1"
-      >
-        <PanelIcon side="left" />
-      </button>
-      <button
-        type="button"
-        title="Back (⌘←)"
-        aria-label="Back"
-        disabled={!canGoBack}
-        onClick={goBack}
-        className="workspace-toolbar-button"
-      >
+        className="mr-1"
+      />
+      <IconButton label="Back" title="Back (⌘←)" disabled={!canGoBack} onClick={goBack}>
         <Icon icon="uil:arrow-left" width={22} height={22} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        title="Forward (⌘→)"
-        aria-label="Forward"
-        disabled={!canGoForward}
-        onClick={goForward}
-        className="workspace-toolbar-button"
-      >
+      </IconButton>
+      <IconButton label="Forward" title="Forward (⌘→)" disabled={!canGoForward} onClick={goForward}>
         <Icon icon="uil:arrow-right" width={22} height={22} aria-hidden="true" />
-      </button>
-      <div
-        data-tauri-drag-region
-        className="flex h-full min-w-0 flex-1 items-center justify-center"
-      >
+      </IconButton>
+      <Toolbar.DragRegion>
         <Breadcrumb />
-      </div>
+      </Toolbar.DragRegion>
       <NotesPill />
       <GitHubPill />
       <OpenInVsCode />
       {trailing}
-      <button
-        type="button"
-        title="Toggle right panel"
-        aria-label="Toggle right panel"
-        aria-pressed={rightOpen}
-        onClick={toggleRight}
-        className="workspace-toolbar-button"
-      >
-        <PanelIcon side="right" />
-      </button>
-    </div>
+      <PanelToggle side="right" open={rightOpen} onToggle={toggleRight} controls="vt-panel-right" />
+    </Toolbar>
   );
 }

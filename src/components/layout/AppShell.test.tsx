@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useLayoutStore } from "../../store/layout";
+import { forgeLayout } from "../../store/layout";
+import { usePanelStore } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { AppShell } from "./AppShell";
@@ -13,7 +14,10 @@ function setWidth(w: number) {
 beforeEach(() => {
   useUIStore.getState().reset();
   useWorkspacesStore.setState({ workspaces: [], chatsByWorkspace: {}, expanded: {} });
-  useLayoutStore.setState({ leftOpen: true, rightOpen: true });
+  localStorage.clear();
+  forgeLayout.setOpen("left", true);
+  forgeLayout.resize("left", 264);
+  usePanelStore.setState({ byWorkspace: {} });
 });
 
 it("shows both side panels on a wide window", () => {
@@ -39,4 +43,43 @@ it("closing the left panel shows the rail and closes any flyout", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Toggle left panel" }));
   expect(screen.getByRole("navigation", { name: "Workspace rail" })).toBeInTheDocument();
   expect(useUIStore.getState().flyoutWorkspaceId).toBeNull();
+});
+
+it("brings both panels back at their widths when the window widens again", () => {
+  setWidth(1440);
+  forgeLayout.resize("left", 300);
+  render(<AppShell>main</AppShell>);
+  act(() => setWidth(899));
+  act(() => setWidth(900));
+  expect(document.getElementById("vt-panel-left")).toHaveStyle({ width: "300px" });
+  expect(screen.getByRole("complementary", { name: "Side panel" })).toBeInTheDocument();
+});
+
+it("sizes the right panel from the current workspace's saved width", () => {
+  setWidth(1440);
+  usePanelStore.getState().setWidth("_", 640);
+  render(<AppShell>main</AppShell>);
+  expect(document.getElementById("vt-panel-right")).toHaveStyle({ width: "640px" });
+  expect(screen.getByRole("separator", { name: "Resize right panel" })).toHaveAttribute(
+    "aria-valuenow",
+    "640",
+  );
+});
+
+it("uses the shared toolbar and left nav", () => {
+  setWidth(1440);
+  render(<AppShell>main</AppShell>);
+  expect(screen.getByRole("toolbar", { name: "Workspace" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Toggle left panel" })).toHaveAttribute(
+    "aria-controls",
+    "vt-panel-left",
+  );
+  expect(screen.getByRole("button", { name: /^New chat/ })).toHaveClass("vt-nav-row");
+});
+
+it("keeps the workspace rail below 900px so navigation stays reachable", () => {
+  setWidth(1440);
+  render(<AppShell>main</AppShell>);
+  act(() => setWidth(899));
+  expect(screen.getByRole("navigation", { name: "Workspace rail" })).toBeInTheDocument();
 });

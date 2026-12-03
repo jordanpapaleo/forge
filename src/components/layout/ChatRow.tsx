@@ -75,7 +75,7 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
     <>
       <button
         type="button"
-        className="nav-row"
+        className="vt-nav-row"
         aria-current={active ? "page" : undefined}
         onClick={() => {
           navigate({ view: "chat", workspaceId: chat.workspaceId, chatId: chat.id });

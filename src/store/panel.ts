@@ -3,7 +3,7 @@
  * Saved in localStorage under `forge.panel.<workspaceId>`.
  */
 import { create } from "zustand";
-import { RIGHT_BOUNDS, type RightTab } from "./layout";
+import { clampRight, RIGHT_BOUNDS, type RightTab } from "./layout";
 import { useUIStore } from "./ui";
 
 export interface PanelState {
@@ -19,7 +19,6 @@ const DEFAULT: PanelState = { tab: "terminal", open: true, width: RIGHT_BOUNDS.i
 /** Key used when no workspace is selected. */
 export const NO_WORKSPACE = "_";
 const key = (id: string) => `forge.panel.${id}`;
-const clamp = (w: number) => Math.max(RIGHT_BOUNDS.min, Math.min(RIGHT_BOUNDS.max, w));
 
 function load(id: string): PanelState {
   try {
@@ -28,7 +27,7 @@ function load(id: string): PanelState {
     return {
       tab: TABS.includes(saved.tab) ? saved.tab : DEFAULT.tab,
       open: typeof saved.open === "boolean" ? saved.open : DEFAULT.open,
-      width: Number.isFinite(saved.width) ? clamp(saved.width) : DEFAULT.width,
+      width: clampRight(saved.width),
       ...(typeof saved.terminal === "string" ? { terminal: saved.terminal } : {}),
     };
   } catch {
@@ -60,7 +59,7 @@ export const usePanelStore = create<PanelStore>((set, get) => {
     forWorkspace: (id) => get().byWorkspace[id] ?? load(id),
     setTab: (id, tab) => update(id, { tab }),
     setOpen: (id, open) => update(id, { open }),
-    setWidth: (id, width) => update(id, { width: clamp(width) }),
+    setWidth: (id, width) => update(id, { width: clampRight(width) }),
     setTerminal: (id, terminal) => update(id, { terminal }),
   };
 });

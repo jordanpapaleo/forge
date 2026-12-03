@@ -1,5 +1,6 @@
 // Open left panel: brand, New chat / Search, the workspace tree, and the footer.
 import { Icon } from "@iconify/react";
+import { IconButton, Nav, SettingsButton } from "@jordanpapaleo/voltron-ui";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useState } from "react";
@@ -121,7 +122,7 @@ function WorkspaceNode({ workspace }: { workspace: WorkspaceView }) {
       <div className="group flex items-center">
         <button
           type="button"
-          className="nav-row min-w-0 flex-1 font-medium"
+          className="vt-nav-row min-w-0 flex-1 font-medium"
           aria-expanded={expanded}
           onClick={() => toggle(workspace.id)}
           onContextMenu={(e) => {
@@ -142,15 +143,14 @@ function WorkspaceNode({ workspace }: { workspace: WorkspaceView }) {
             {folderCount(workspace.folders.length)}
           </span>
         </button>
-        <button
-          type="button"
-          aria-label={`New chat in ${workspace.name}`}
-          title={`New chat in ${workspace.name}`}
-          className="workspace-toolbar-button ml-0.5 h-6 w-6 shrink-0"
+        <IconButton
+          label={`New chat in ${workspace.name}`}
+          size="sm"
+          className="ml-0.5"
           onClick={newChat}
         >
           <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </IconButton>
       </div>
       {menu && (
         <ContextMenu
@@ -210,59 +210,49 @@ export function LeftColumn() {
   const openSettings = useUIStore((s) => s.openSettings);
   const setNewWorkspaceOpen = useUIStore((s) => s.setNewWorkspaceOpen);
   return (
-    <nav aria-label="Workspaces" className="flex h-full flex-col bg-base-200/40">
-      <div className="flex flex-col gap-0.5 p-2">
+    <Nav label="Workspaces">
+      <Nav.Header>
         <div className="flex items-center gap-2 px-2 py-2 font-semibold">
           <AnvilMark />
           Forge
         </div>
-        <button
-          type="button"
-          className="nav-row"
+        <Nav.Row
+          icon={<Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />}
+          trailing={<kbd className="text-[11px] text-muted">⌘N</kbd>}
           disabled={!currentWorkspaceId}
           onClick={() =>
             currentWorkspaceId &&
             createChat(currentWorkspaceId).catch((e) => reportError("Couldn't start a chat", e))
           }
         >
-          <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
-          <span className="flex-1">New chat</span>
-          <kbd className="text-[11px] text-muted">⌘N</kbd>
-        </button>
-        <button type="button" className="nav-row" disabled title="Search arrives later">
-          <Icon icon="uil:search" className="h-4 w-4" aria-hidden="true" />
-          <span className="flex-1">Search</span>
-          <kbd className="text-[11px] text-muted">⌘K</kbd>
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2">
-        <div className="flex items-center justify-between px-2 pb-1 pt-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Workspaces</p>
-          <button
-            type="button"
-            className="workspace-toolbar-button h-6 w-6"
-            aria-label="New workspace"
-            title="New workspace"
-            onClick={() => setNewWorkspaceOpen(true)}
-          >
-            <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-        {workspaces.map((w) => (
-          <WorkspaceNode key={w.id} workspace={w} />
-        ))}
-      </div>
-      <div className="flex items-center justify-end border-t border-subtle p-2">
-        <button
-          type="button"
-          className="workspace-toolbar-button"
-          aria-label="Settings"
-          title="Settings (⌘,)"
-          onClick={openSettings}
+          New chat
+        </Nav.Row>
+        <Nav.Row
+          icon={<Icon icon="uil:search" className="h-4 w-4" aria-hidden="true" />}
+          trailing={<kbd className="text-[11px] text-muted">⌘K</kbd>}
+          disabled
+          title="Search arrives later"
         >
-          <Icon icon="uil:setting" className="h-5 w-5" aria-hidden="true" />
-        </button>
-      </div>
-    </nav>
+          Search
+        </Nav.Row>
+      </Nav.Header>
+      <Nav.Body>
+        <Nav.Section
+          title="Workspaces"
+          action={
+            <IconButton label="New workspace" size="sm" onClick={() => setNewWorkspaceOpen(true)}>
+              <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
+            </IconButton>
+          }
+        >
+          {workspaces.map((w) => (
+            <WorkspaceNode key={w.id} workspace={w} />
+          ))}
+        </Nav.Section>
+      </Nav.Body>
+      <Nav.Footer>
+        <SettingsButton title="Settings (⌘,)" onClick={openSettings} />
+      </Nav.Footer>
+    </Nav>
   );
 }

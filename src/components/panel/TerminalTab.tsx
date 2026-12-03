@@ -122,7 +122,7 @@ export function TerminalTab({
                 type="button"
                 aria-label={`Close ${s.title}`}
                 title={s.running ? "Stop and close" : "Close"}
-                className="workspace-toolbar-button h-5 w-5"
+                className="vt-icon-button h-5 w-5"
                 onClick={() =>
                   api
                     .termClose(s.id)
@@ -137,7 +137,7 @@ export function TerminalTab({
         </div>
         <button
           type="button"
-          className="workspace-toolbar-button h-6 w-6"
+          className="vt-icon-button h-6 w-6"
           aria-label="New terminal"
           onClick={() => open("User")}
         >

@@ -258,7 +258,7 @@ export function Composer({
           />
         </label>
         <div className="flex items-center gap-2 text-[12px]">
-          <label className="workspace-toolbar-button cursor-pointer" title="Attach images">
+          <label className="vt-icon-button cursor-pointer" title="Attach images">
             <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
             <input
               type="file"

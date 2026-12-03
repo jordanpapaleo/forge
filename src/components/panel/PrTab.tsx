@@ -451,7 +451,7 @@ export function PrTab({ workspace }: { workspace: WorkspaceView }) {
         <span className="flex-1" />
         <button
           type="button"
-          className="workspace-toolbar-button h-6 w-6"
+          className="vt-icon-button h-6 w-6"
           aria-label="Refresh"
           onClick={q.reload}
         >

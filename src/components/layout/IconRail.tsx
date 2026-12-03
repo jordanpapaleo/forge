@@ -1,7 +1,8 @@
 // Closed left panel: the 52px icon rail with workspace tiles and their flyouts.
 import { Icon } from "@iconify/react";
+import { IconButton, IconRail as Rail, SettingsButton } from "@jordanpapaleo/voltron-ui";
 import type { WorkspaceView } from "../../bindings/WorkspaceView";
-import { useLayoutStore } from "../../store/layout";
+import { forgeLayout } from "../../store/layout";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -30,7 +31,7 @@ function RailFlyout({ workspace }: { workspace: WorkspaceView }) {
         </div>
         <button
           type="button"
-          className="workspace-toolbar-button h-6 w-6"
+          className="vt-icon-button h-6 w-6"
           aria-label="Close"
           onClick={closeFlyout}
         >
@@ -51,7 +52,7 @@ function RailFlyout({ workspace }: { workspace: WorkspaceView }) {
       </div>
       <button
         type="button"
-        className="nav-row text-muted"
+        className="vt-nav-row text-muted"
         onClick={() => {
           closeFlyout();
           createChat(workspace.id).catch((e) => reportError("Couldn't start a chat", e));
@@ -74,26 +75,20 @@ export function IconRail() {
   const closeFlyout = useUIStore((s) => s.closeFlyout);
   const openSettings = useUIStore((s) => s.openSettings);
   const setNewWorkspaceOpen = useUIStore((s) => s.setNewWorkspaceOpen);
-  const toggleLeft = useLayoutStore((s) => s.toggleLeft);
   const flyout = workspaces.find((w) => w.id === flyoutId);
   return (
-    <nav
-      aria-label="Workspace rail"
-      className="relative flex w-[52px] shrink-0 flex-col items-center gap-1 border-r border-subtle py-2"
-    >
-      <button
-        type="button"
-        className="workspace-toolbar-button"
+    <Rail label="Workspace rail">
+      <IconButton
+        label="New chat"
         title="New chat (⌘N)"
-        aria-label="New chat"
         disabled={!currentId}
         onClick={() =>
           currentId && createChat(currentId).catch((e) => reportError("Couldn't start a chat", e))
         }
       >
         <Icon icon="uil:plus" className="h-5 w-5" aria-hidden="true" />
-      </button>
-      <div aria-hidden="true" className="my-1 h-px w-6 bg-base-300" />
+      </IconButton>
+      <Rail.Divider />
       {workspaces.map((w) => {
         const running = (chats[w.id] ?? []).some((c) => c.status === "running");
         return (
@@ -129,29 +124,19 @@ export function IconRail() {
       >
         <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
       </button>
-      <div className="flex-1" />
-      <button
-        type="button"
-        className="workspace-toolbar-button"
-        aria-label="Expand left panel"
+      <Rail.Spacer />
+      <IconButton
+        label="Expand left panel"
         title="Expand"
         onClick={() => {
           closeFlyout();
-          toggleLeft();
+          forgeLayout.setOpen("left", true);
         }}
       >
         <Icon icon="uil:angle-double-right" className="h-5 w-5" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="workspace-toolbar-button"
-        aria-label="Settings"
-        title="Settings (⌘,)"
-        onClick={openSettings}
-      >
-        <Icon icon="uil:setting" className="h-5 w-5" aria-hidden="true" />
-      </button>
+      </IconButton>
+      <SettingsButton title="Settings (⌘,)" onClick={openSettings} />
       {flyout && <RailFlyout workspace={flyout} />}
-    </nav>
+    </Rail>
   );
 }

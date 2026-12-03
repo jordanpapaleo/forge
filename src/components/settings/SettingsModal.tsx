@@ -153,7 +153,7 @@ export function SettingsModal() {
                   if (e.key === "ArrowDown" || e.key === "ArrowRight") move(1);
                   if (e.key === "ArrowUp" || e.key === "ArrowLeft") move(-1);
                 }}
-                className="nav-row"
+                className="vt-nav-row"
                 aria-current={tab === t.id ? "page" : undefined}
               >
                 <Icon icon={t.icon} className="h-4 w-4" aria-hidden="true" />
@@ -165,7 +165,7 @@ export function SettingsModal() {
         <div role="tabpanel" className="relative min-w-0 flex-1 overflow-y-auto p-6">
           <button
             type="button"
-            className="workspace-toolbar-button absolute right-3 top-3"
+            className="vt-icon-button absolute right-3 top-3"
             aria-label="Close settings"
             onClick={close}
           >

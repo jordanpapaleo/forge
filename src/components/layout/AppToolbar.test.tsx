@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useLayoutStore } from "../../store/layout";
+import { forgeLayout } from "../../store/layout";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { chat, workspace } from "../../test/fixtures";
@@ -21,9 +21,9 @@ beforeEach(() => {
 it("panel toggles reflect and change layout state", async () => {
   render(<AppToolbar />);
   const left = screen.getByRole("button", { name: "Toggle left panel" });
-  expect(left).toHaveAttribute("aria-pressed", String(useLayoutStore.getState().leftOpen));
+  expect(left).toHaveAttribute("aria-pressed", String(forgeLayout.getState().left?.open));
   await userEvent.click(left);
-  expect(left).toHaveAttribute("aria-pressed", String(useLayoutStore.getState().leftOpen));
+  expect(left).toHaveAttribute("aria-pressed", String(forgeLayout.getState().left?.open));
   expect(screen.getByRole("button", { name: "Toggle right panel" })).toHaveAttribute(
     "aria-pressed",
   );
