@@ -10,7 +10,16 @@ import {
   singlePane,
 } from "@jordanpapaleo/voltron-ui";
 
-export type RightTab = "todo" | "changes" | "terminal" | "browser" | "pr" | "files" | "usage";
+export type RightTab =
+  | "todo"
+  | "changes"
+  | "terminal"
+  | "dev"
+  | "agent"
+  | "browser"
+  | "pr"
+  | "files"
+  | "usage";
 
 export const LEFT_BOUNDS = DEFAULT_BOUNDS.left;
 export const RIGHT_BOUNDS = DEFAULT_BOUNDS.right;

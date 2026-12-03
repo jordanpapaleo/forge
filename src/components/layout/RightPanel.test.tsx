@@ -1,12 +1,36 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { activeTool, dockFor, forgeDocks } from "../../store/dock";
 import { openPanel, usePanelStore } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { handle } from "../../test/backend";
+import { backend, handle } from "../../test/backend";
 import { chat, workspace } from "../../test/fixtures";
 import { RightPanel } from "./RightPanel";
+
+// The shared terminal runs the real xterm (it lives in Voltron's dependencies).
+window.matchMedia ??= ((query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener() {},
+  removeListener() {},
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent: () => false,
+})) as unknown as typeof window.matchMedia;
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
+function terminalBackend() {
+  handle("plugin:voltron-terminal|open", (args) => ({ id: "t1", title: args.command ?? "zsh" }));
+  handle("plugin:voltron-terminal|list", () => []);
+  handle("plugin:voltron-terminal|buffer", () => "");
+  handle("plugin:voltron-terminal|resize", () => null);
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -17,19 +41,70 @@ beforeEach(() => {
   useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
 });
 
-it("is a dock that starts on Terminal and lists the seven tools under +", async () => {
+it("lists its tools under + in the configured order", async () => {
+  terminalBackend();
   render(<RightPanel />);
-  expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
   await userEvent.click(screen.getByRole("button", { name: "Add tool" }));
-  expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+  // Each item's name is its first text span (a greyed item also shows why).
+  const names = screen.getAllByRole("menuitem").map((m) => m.querySelector("span")?.textContent);
+  expect(names).toEqual([
     "To do",
     "Terminal",
+    "Dev server",
+    "Agent",
     "Files",
     "Browser",
     "Usage",
     "Changes",
     "PR",
   ]);
+});
+
+it("starts on a shared Terminal in the workspace's main folder", async () => {
+  terminalBackend();
+  render(<RightPanel />);
+  await waitFor(() =>
+    expect(backend.calls.filter((c) => c.cmd === "plugin:voltron-terminal|open")).toEqual([
+      {
+        cmd: "plugin:voltron-terminal|open",
+        args: { scope: "w1", cwd: "/code/reno-fitness-lab", command: null },
+      },
+    ]),
+  );
+});
+
+it("Dev server runs the workspace's dev command, and is greyed without one", async () => {
+  terminalBackend();
+  render(<RightPanel />);
+  await userEvent.click(screen.getByRole("button", { name: "Add tool" }));
+  expect(screen.getByRole("menuitem", { name: /Dev server/ })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await userEvent.keyboard("{Escape}");
+  act(() =>
+    useWorkspacesStore.setState({ workspaces: [workspace({ devCommand: "npm run dev" })] }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add tool" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: /Dev server/ }));
+  await waitFor(() =>
+    expect(
+      backend.calls.filter((c) => c.cmd === "plugin:voltron-terminal|open").map((c) => c.args),
+    ).toContainEqual({
+      scope: "w1",
+      cwd: "/code/reno-fitness-lab",
+      command: "npm run dev",
+    }),
+  );
+});
+
+it("Agent shows the chat's agent commands", async () => {
+  terminalBackend();
+  render(<RightPanel />);
+  act(() => openPanel("agent"));
+  expect(
+    await screen.findByText("The agent hasn't run any commands in this chat."),
+  ).toBeInTheDocument();
 });
 
 it("opening a tool is remembered for the current workspace", async () => {

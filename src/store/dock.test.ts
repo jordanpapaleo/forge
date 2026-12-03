@@ -1,4 +1,4 @@
-import { activeTool, dockFor, FORGE_TOOLS, forgeDocks } from "./dock";
+import { activeTool, dockFor, FORGE_TOOL_CONFIG, FORGE_TOOLS, forgeDocks } from "./dock";
 import { openPanel, usePanelStore } from "./panel";
 import { useUIStore } from "./ui";
 
@@ -9,10 +9,9 @@ beforeEach(() => {
   usePanelStore.setState({ byWorkspace: {} });
 });
 
-it("offers the seven side-panel tools, each single-instance", () => {
+it("Forge's own tools are single-instance; the right panel also allows Voltron's Terminal, Dev server and Agent", () => {
   expect(FORGE_TOOLS.map((t) => t.label)).toEqual([
     "To do",
-    "Terminal",
     "Files",
     "Browser",
     "Usage",
@@ -20,6 +19,17 @@ it("offers the seven side-panel tools, each single-instance", () => {
     "PR",
   ]);
   expect(FORGE_TOOLS.every((t) => !t.multiple)).toBe(true);
+  expect(FORGE_TOOL_CONFIG.right).toEqual([
+    "todo",
+    "terminal",
+    "dev",
+    "agent",
+    "files",
+    "browser",
+    "usage",
+    "changes",
+    "pr",
+  ]);
 });
 
 it("a workspace's dock starts with the tab it had open before", () => {

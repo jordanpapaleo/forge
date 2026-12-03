@@ -60,12 +60,16 @@ pub fn workspace_rename(state: State<'_, AppState>, id: String, name: String) ->
 }
 
 #[tauri::command(async)]
-pub fn workspace_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub fn workspace_delete(
+    state: State<'_, AppState>,
+    terminals: State<'_, tauri_plugin_voltron_terminal::Terminals>,
+    id: String,
+) -> CmdResult<()> {
     for chat in state.store.list_chats(&id).map_err(err)? {
         state.supervisor.close_chat(&chat.id);
     }
     // Its shells and dev server, and its folder watcher.
-    state.pty.close_workspace(&id);
+    terminals.0.close_scope(&id);
     state.watchers.lock().unwrap().remove(&id);
     state.store.delete_workspace(&id).map_err(err)
 }
@@ -428,66 +432,6 @@ pub fn git_commit_push(
 }
 
 #[tauri::command(async)]
-pub fn term_open(
-    state: State<'_, AppState>,
-    workspace_id: String,
-    kind: forge_core::pty::TermKind,
-) -> CmdResult<forge_core::pty::SessionInfo> {
-    let ws = state.store.get_workspace(&workspace_id).map_err(err)?;
-    let primary = ws
-        .folders
-        .first()
-        .ok_or("This workspace has no folders.")?
-        .path
-        .clone();
-    let command = match kind {
-        forge_core::pty::TermKind::Dev => Some(
-            ws.dev_command
-                .clone()
-                .filter(|c| !c.trim().is_empty())
-                .ok_or("This workspace has no dev server command.")?,
-        ),
-        forge_core::pty::TermKind::User => None,
-    };
-    state.pty.open(forge_core::pty::OpenSpec {
-        workspace_id,
-        cwd: primary,
-        kind,
-        command,
-        shell: None,
-        path_env: forge_core::env::login_path(),
-    })
-}
-
-#[tauri::command(async)]
-pub fn term_write(state: State<'_, AppState>, id: String, data: String) -> CmdResult<()> {
-    state.pty.write(&id, &data)
-}
-
-#[tauri::command(async)]
-pub fn term_resize(state: State<'_, AppState>, id: String, cols: u16, rows: u16) -> CmdResult<()> {
-    state.pty.resize(&id, cols, rows)
-}
-
-#[tauri::command(async)]
-pub fn term_close(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    state.pty.close(&id)
-}
-
-#[tauri::command(async)]
-pub fn term_list(
-    state: State<'_, AppState>,
-    workspace_id: String,
-) -> CmdResult<Vec<forge_core::pty::SessionInfo>> {
-    Ok(state.pty.list(&workspace_id))
-}
-
-#[tauri::command(async)]
-pub fn term_buffer(state: State<'_, AppState>, id: String) -> CmdResult<String> {
-    state.pty.buffer(&id)
-}
-
-#[tauri::command(async)]
 pub fn files_list(
     state: State<'_, AppState>,
     folder_id: String,
@@ -704,9 +648,10 @@ pub fn git_commits_since(
 #[tauri::command(async)]
 pub fn gh_sign_in(
     state: State<'_, AppState>,
+    terminals: State<'_, tauri_plugin_voltron_terminal::Terminals>,
     workspace_id: String,
     host: String,
-) -> CmdResult<forge_core::pty::SessionInfo> {
+) -> CmdResult<tauri_plugin_voltron_terminal::pty::SessionInfo> {
     let ws = state.store.get_workspace(&workspace_id).map_err(err)?;
     let primary = ws
         .folders
@@ -722,14 +667,16 @@ pub fn gh_sign_in(
     {
         return Err("Invalid GitHub host.".into());
     }
-    state.pty.open(forge_core::pty::OpenSpec {
-        workspace_id,
-        cwd: primary,
-        kind: forge_core::pty::TermKind::User,
-        command: Some(format!("gh auth login --hostname {host} --web")),
-        shell: None,
-        path_env: forge_core::env::login_path(),
-    })
+    // A shared-terminal session in the workspace's scope; the UI opens a Terminal tab on it.
+    terminals
+        .0
+        .open(tauri_plugin_voltron_terminal::pty::OpenSpec {
+            scope: workspace_id,
+            cwd: primary,
+            command: Some(format!("gh auth login --hostname {host} --web")),
+            shell: None,
+            path_env: forge_core::env::login_path(),
+        })
 }
 
 /// Updates a chat's linked PR state (e.g. after it merges).

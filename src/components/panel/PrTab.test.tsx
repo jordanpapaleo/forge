@@ -1,7 +1,17 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { dispatchTermExit } from "../../lib/terminal-events";
+import { dockFor, forgeDocks } from "../../store/dock";
+
+// Capture the shared terminal's event listeners so a test can end a session.
+const events = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, cb: (event: { payload: unknown }) => void) => {
+    events.set(name, cb);
+    return () => {};
+  },
+}));
+
 import { usePanelStore } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -49,6 +59,7 @@ const comments = [
 ];
 
 beforeEach(() => {
+  forgeDocks.clear();
   useUIStore.getState().reset();
   useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
   usePanelStore.setState({ byWorkspace: {} });
@@ -92,12 +103,14 @@ it("names the host to sign in to and opens a terminal sign-in", async () => {
     cmd: "gh_sign_in",
     args: { workspaceId: "w1", host: "ghe.corp.com" },
   });
+  // It opens a shared Terminal tab on the sign-in session.
   await vi.waitFor(() =>
-    expect(usePanelStore.getState().forWorkspace("w1")).toMatchObject({
-      tab: "terminal",
-      terminal: "t9",
+    expect(dockFor("w1").getState().groups.main.tabs.at(-1)).toMatchObject({
+      tool: "terminal",
+      data: { sessionId: "t9", title: "gh auth login" },
     }),
   );
+  expect(usePanelStore.getState().forWorkspace("w1").open).toBe(true);
 });
 
 it("explains a repo with no GitHub remote", async () => {
@@ -263,7 +276,9 @@ it("re-checks after the sign-in session finishes", async () => {
   await vi.waitFor(() => expect(backend.calls.some((c) => c.cmd === "gh_sign_in")).toBe(true));
   const before = backend.calls.filter((c) => c.cmd === "gh_status").length;
   handle("gh_status", () => signedIn);
-  await act(async () => dispatchTermExit("t9", 0));
+  await act(async () =>
+    events.get("voltron-terminal://exit")?.({ payload: { id: "t9", code: 0 } }),
+  );
   await vi.waitFor(() =>
     expect(backend.calls.filter((c) => c.cmd === "gh_status").length).toBeGreaterThan(before),
   );

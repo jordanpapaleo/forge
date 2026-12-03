@@ -12,7 +12,6 @@ pub mod git;
 pub mod github;
 pub mod mcp;
 pub mod notes;
-pub mod pty;
 pub mod runtime;
 pub mod secrets;
 pub mod store;

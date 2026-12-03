@@ -26,9 +26,7 @@ import type { PrSummary } from "../bindings/PrSummary";
 import type { PullRequest } from "../bindings/PullRequest";
 import type { ReviewComment } from "../bindings/ReviewComment";
 import type { SendOptions } from "../bindings/SendOptions";
-import type { SessionInfo } from "../bindings/SessionInfo";
 import type { StoredEvent } from "../bindings/StoredEvent";
-import type { TermKind } from "../bindings/TermKind";
 import type { Todo } from "../bindings/Todo";
 import type { TodoStatus } from "../bindings/TodoStatus";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
@@ -103,15 +101,6 @@ export const api = {
   agentsConfig: () => invoke<AgentsConfig>("agents_config"),
   agentsReload: () => invoke<AgentsConfig>("agents_reload"),
 
-  termOpen: (workspaceId: string, kind: TermKind) =>
-    invoke<SessionInfo>("term_open", { workspaceId, kind }),
-  termWrite: (id: string, data: string) => invoke<null>("term_write", { id, data }),
-  termResize: (id: string, cols: number, rows: number) =>
-    invoke<null>("term_resize", { id, cols, rows }),
-  termClose: (id: string) => invoke<null>("term_close", { id }),
-  termList: (workspaceId: string) => invoke<SessionInfo[]>("term_list", { workspaceId }),
-  termBuffer: (id: string) => invoke<string>("term_buffer", { id }),
-
   filesList: (folderId: string, dir: string | null) =>
     invoke<Entry[]>("files_list", { folderId, dir }),
   filePreview: (folderId: string, path: string) =>
@@ -137,7 +126,8 @@ export const api = {
     chatId: string | null,
   ) => invoke<PullRequest | null>("gh_create_pr", { folderId, title, body, draft, base, chatId }),
   ghSignIn: (workspaceId: string, host: string) =>
-    invoke<SessionInfo>("gh_sign_in", { workspaceId, host }),
+    /** Starts `gh auth login` in a shared-terminal session; the UI shows it in a Terminal tab. */
+    invoke<{ id: string; title: string }>("gh_sign_in", { workspaceId, host }),
   gitPush: (folderId: string) => invoke<boolean>("git_push", { folderId }),
   gitBranchInfo: (folderId: string) => invoke<BranchInfo>("git_branch_info", { folderId }),
   gitCommitsSince: (folderId: string, base: string) =>

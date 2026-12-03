@@ -48,6 +48,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Shells for the Terminal tool; it ends every session itself when Forge quits.
+        .plugin(tauri_plugin_voltron_terminal::init())
         .setup(|app| {
             let state = state::AppState::open(app.handle())?;
             app.manage(state);
@@ -98,12 +100,6 @@ pub fn run() {
             commands::git_changes,
             commands::git_file_diff,
             commands::git_commit_push,
-            commands::term_open,
-            commands::term_write,
-            commands::term_resize,
-            commands::term_close,
-            commands::term_list,
-            commands::term_buffer,
             commands::files_list,
             commands::file_preview,
             commands::file_open_in_vscode,
@@ -130,7 +126,6 @@ pub fn run() {
         if let RunEvent::Exit = event {
             if let Some(state) = app.try_state::<state::AppState>() {
                 state.supervisor.shutdown_all();
-                state.pty.close_all();
                 if let Some(login) = state.codex_login.lock().unwrap().take() {
                     login.cancel();
                 }

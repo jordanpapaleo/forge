@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use forge_core::pty::{PtyManager, TermSink};
 use forge_core::store::{Chat, Store, StoredEvent};
 use forge_core::supervisor::{Sink, Supervisor};
 use serde::Serialize;
@@ -12,7 +11,6 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 pub struct AppState {
     pub store: Arc<Store>,
     pub supervisor: Supervisor,
-    pub pty: PtyManager,
     pub data_dir: PathBuf,
     /// One folder watcher per watched workspace.
     pub watchers: std::sync::Mutex<std::collections::HashMap<String, forge_core::watch::Watcher>>,
@@ -20,32 +18,6 @@ pub struct AppState {
     pub codex_login: std::sync::Mutex<Option<Arc<forge_core::runtime::codex::status::Login>>>,
     /// Connection keys: the login Keychain.
     pub secrets: Arc<dyn forge_core::secrets::Secrets>,
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct TermOutput<'a> {
-    id: &'a str,
-    data: &'a str,
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct TermExit<'a> {
-    id: &'a str,
-    code: Option<i32>,
-}
-
-/// Emits terminal output to the window.
-struct TauriTermSink<R: Runtime>(AppHandle<R>);
-
-impl<R: Runtime> TermSink for TauriTermSink<R> {
-    fn output(&self, id: &str, data: &str) {
-        let _ = self.0.emit("term-output", TermOutput { id, data });
-    }
-    fn exit(&self, id: &str, code: Option<i32>) {
-        let _ = self.0.emit("term-exit", TermExit { id, code });
-    }
 }
 
 #[derive(Serialize, Clone)]
@@ -100,11 +72,9 @@ impl AppState {
                 data_dir.join("agents-plugin"),
             );
         supervisor.spawn_reaper();
-        let pty = PtyManager::new(Arc::new(TauriTermSink(app.clone())));
         Ok(AppState {
             store,
             supervisor,
-            pty,
             data_dir,
             watchers: Default::default(),
             codex_login: Default::default(),

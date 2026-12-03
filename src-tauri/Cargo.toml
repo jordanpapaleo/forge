@@ -28,6 +28,8 @@ forge-core = { path = "core" }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+# Voltron UI's shared terminal (linked checkout while developing; a git tag at release).
+tauri-plugin-voltron-terminal = { path = "../../voltron-ui/crates/tauri-plugin-voltron-terminal" }
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }

@@ -16,9 +16,9 @@ import { choiceFor } from "../../lib/choose";
 import { toSendOptions } from "../../lib/models";
 import { relativeTime } from "../../lib/relative-time";
 import { emitRefresh, useScopedQuery } from "../../lib/scoped-query";
-import { onTermExit } from "../../lib/terminal-events";
+import { forgeTerminalBackend, openTerminalTab } from "../../lib/terminal";
 import { useChatStore } from "../../store/chat";
-import { openPanel, usePanelStore } from "../../store/panel";
+import { openPanel } from "../../store/panel";
 import { reportError, useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -399,7 +399,7 @@ export function PrTab({ workspace }: { workspace: WorkspaceView }) {
   // When the sign-in terminal finishes, check again (here and in the pill).
   useEffect(
     () =>
-      onTermExit((id) => {
+      forgeTerminalBackend.onExit((id) => {
         if (id !== signInSession) return;
         setSignInSession(null);
         q.reload();
@@ -425,8 +425,7 @@ export function PrTab({ workspace }: { workspace: WorkspaceView }) {
     try {
       const s = await api.ghSignIn(workspace.id, host);
       setSignInSession(s.id);
-      openPanel("terminal");
-      usePanelStore.getState().setTerminal(workspace.id, s.id);
+      openTerminalTab(workspace.id, { sessionId: s.id, title: s.title });
     } catch (e) {
       reportError("Couldn't start sign-in", e);
     }

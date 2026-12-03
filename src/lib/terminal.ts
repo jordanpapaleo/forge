@@ -1,0 +1,19 @@
+// Forge's shells run on Voltron's shared terminal (tauri-plugin-voltron-terminal).
+import { tauriTerminalBackend } from "@jordanpapaleo/voltron-ui/terminal/tauri";
+import { dockFor } from "../store/dock";
+import { usePanelStore } from "../store/panel";
+
+/** One engine connection for the app. */
+export const forgeTerminalBackend = tauriTerminalBackend();
+
+/**
+ * Shows a session in a Terminal tab of the workspace's right panel: an
+ * existing session (e.g. `gh auth login` started by Rust) or a command to run.
+ */
+export function openTerminalTab(
+  workspaceId: string,
+  data: { sessionId?: string; title?: string; command?: string },
+) {
+  usePanelStore.getState().setOpen(workspaceId, true);
+  dockFor(workspaceId).openTool({ id: "terminal", multiple: true }, { data });
+}

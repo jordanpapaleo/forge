@@ -17,7 +17,6 @@ ts-rs = "11"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 imagesize = "0.13"
-portable-pty = "0.9"
 ignore = "0.4"
 notify = "9"
 keyring = { version = "3", features = ["apple-native"] }

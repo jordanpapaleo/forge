@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { FolderChangesView } from "../../bindings/FolderChangesView";
 import type { GhStatus } from "../../bindings/GhStatus";
 import { api } from "../../lib/api";
-import { openPanel, usePanelStore } from "../../store/panel";
+import { openTerminalTab } from "../../lib/terminal";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 
@@ -32,8 +32,7 @@ function FolderRow({ folder, workspaceId }: { folder: FolderChangesView; workspa
     try {
       const s = await api.ghSignIn(workspaceId, host);
       useUIStore.getState().closeSettings();
-      openPanel("terminal");
-      usePanelStore.getState().setTerminal(workspaceId, s.id);
+      openTerminalTab(workspaceId, { sessionId: s.id, title: s.title });
     } catch (e) {
       reportError("Couldn't start sign-in", e);
     }

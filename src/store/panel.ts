@@ -11,11 +11,19 @@ export interface PanelState {
   tab: RightTab;
   open: boolean;
   width: number;
-  /** Selected terminal session id, or "agent". */
-  terminal?: string;
 }
 
-const TABS: RightTab[] = ["todo", "changes", "terminal", "browser", "pr", "files", "usage"];
+const TABS: RightTab[] = [
+  "todo",
+  "changes",
+  "terminal",
+  "dev",
+  "agent",
+  "browser",
+  "pr",
+  "files",
+  "usage",
+];
 const DEFAULT: PanelState = { tab: "terminal", open: true, width: RIGHT_BOUNDS.initial };
 /** Key used when no workspace is selected. */
 export const NO_WORKSPACE = "_";
@@ -29,7 +37,6 @@ function load(id: string): PanelState {
       tab: TABS.includes(saved.tab) ? saved.tab : DEFAULT.tab,
       open: typeof saved.open === "boolean" ? saved.open : DEFAULT.open,
       width: clampRight(saved.width),
-      ...(typeof saved.terminal === "string" ? { terminal: saved.terminal } : {}),
     };
   } catch {
     return DEFAULT;
@@ -42,7 +49,6 @@ interface PanelStore {
   setTab: (id: string, tab: RightTab) => void;
   setOpen: (id: string, open: boolean) => void;
   setWidth: (id: string, width: number) => void;
-  setTerminal: (id: string, terminal: string) => void;
 }
 
 export const usePanelStore = create<PanelStore>((set, get) => {
@@ -61,7 +67,6 @@ export const usePanelStore = create<PanelStore>((set, get) => {
     setTab: (id, tab) => update(id, { tab }),
     setOpen: (id, open) => update(id, { open }),
     setWidth: (id, width) => update(id, { width: clampRight(width) }),
-    setTerminal: (id, terminal) => update(id, { terminal }),
   };
 });
 

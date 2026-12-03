@@ -9,14 +9,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { listenToChats } from "../store/chat";
-import { listenToTerminals } from "./terminal-events";
-
-it("terminal output is listened to once however often it's registered", async () => {
-  await Promise.all([listenToTerminals(), listenToTerminals()]);
-  await listenToTerminals();
-  expect(registered.count["term-output"]).toBe(1);
-  expect(registered.count["term-exit"]).toBe(1);
-});
 
 it("chat events are listened to once however often they're registered", async () => {
   await Promise.all([listenToChats(), listenToChats()]);

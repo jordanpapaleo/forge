@@ -8,18 +8,24 @@ import {
   type DockTool,
   emptyDock,
   openTab,
+  type ToolConfig,
 } from "@jordanpapaleo/voltron-ui";
 import { usePanelStore } from "./panel";
 
+/** Forge's own tools (the right panel adds Voltron's Terminal, a Dev server and Agent). */
 export const FORGE_TOOLS: DockTool[] = [
   { id: "todo", label: "To do" },
-  { id: "terminal", label: "Terminal" },
   { id: "files", label: "Files" },
   { id: "browser", label: "Browser" },
   { id: "usage", label: "Usage" },
   { id: "changes", label: "Changes" },
   { id: "pr", label: "PR" },
 ];
+
+/** Which tools may go in which region, in "+" order. */
+export const FORGE_TOOL_CONFIG: ToolConfig = {
+  right: ["todo", "terminal", "dev", "agent", "files", "browser", "usage", "changes", "pr"],
+};
 
 /** Created docks by workspace key (cleared by tests). */
 export const forgeDocks = new Map<string, DockStore>();

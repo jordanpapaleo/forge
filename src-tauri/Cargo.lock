@@ -1129,6 +1129,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tauri-plugin-voltron-terminal",
  "tokio",
 ]
 
@@ -1142,7 +1143,6 @@ dependencies = [
  "imagesize",
  "keyring",
  "notify",
- "portable-pty",
  "rusqlite",
  "serde",
  "serde_json",
@@ -4468,6 +4468,17 @@ dependencies = [
  "url",
  "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "tauri-plugin-voltron-terminal"
+version = "0.1.0"
+dependencies = [
+ "portable-pty",
+ "serde",
+ "tauri",
+ "tauri-plugin",
+ "ulid",
 ]
 
 [[package]]

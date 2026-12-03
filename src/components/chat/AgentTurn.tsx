@@ -5,7 +5,7 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Step, Turn } from "../../lib/turns";
-import { currentWorkspaceKey, openPanel, usePanelStore } from "../../store/panel";
+import { openPanel } from "../../store/panel";
 import { reportError } from "../../store/toast";
 
 function Prose({ text }: { text: string }) {
@@ -105,10 +105,7 @@ function StepsCard({ steps }: { steps: Step[] }) {
                   type="button"
                   aria-label={`Open ${s.target} in Terminal`}
                   className="text-[11px] text-primary hover:underline"
-                  onClick={() => {
-                    openPanel("terminal");
-                    usePanelStore.getState().setTerminal(currentWorkspaceKey(), "agent");
-                  }}
+                  onClick={() => openPanel("agent")}
                 >
                   Open
                 </button>

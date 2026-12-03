@@ -1,17 +1,20 @@
 // Right side panel: a Voltron Dock of tools for the current workspace and chat
 // (W6). Each workspace keeps its own dock (tabs, groups, splits), width and
 // open state.
-import { Dock, type DockTab } from "@jordanpapaleo/voltron-ui";
+import { Dock, type DockTab, type ToolDefinition, toolsFor } from "@jordanpapaleo/voltron-ui";
+import { terminalTool } from "@jordanpapaleo/voltron-ui/terminal";
+import { useMemo } from "react";
 import { api } from "../../lib/api";
 import { useScopedQuery } from "../../lib/scoped-query";
-import { dockFor, FORGE_TOOLS } from "../../store/dock";
+import { forgeTerminalBackend } from "../../lib/terminal";
+import { dockFor, FORGE_TOOL_CONFIG, FORGE_TOOLS } from "../../store/dock";
 import { useCurrentPanel } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
+import { AgentTab } from "../panel/AgentTab";
 import { ChangesTab } from "../panel/ChangesTab";
 import { FilesTab } from "../panel/FilesTab";
 import { PrTab } from "../panel/PrTab";
-import { TerminalTab } from "../panel/TerminalTab";
 import { TodoTab } from "../panel/TodoTab";
 import { UsageTab } from "../panel/UsageTab";
 
@@ -47,6 +50,36 @@ export function RightPanel() {
   const { workspaceKey } = useCurrentPanel();
   const scope = useScopeLabel();
   const label = (id: string) => FORGE_TOOLS.find((t) => t.id === id)?.label ?? id;
+  const cwd = workspace?.folders[0]?.path;
+  // Voltron's shared Terminal (a shell per tab), a Dev server terminal and Forge's Agent tool.
+  const sharedTools = useMemo<ToolDefinition[]>(() => {
+    const options = { backend: forgeTerminalBackend, scope: workspaceKey, cwd };
+    const dev: ToolDefinition = devCommand
+      ? terminalTool({
+          ...options,
+          id: "dev",
+          label: "Dev server",
+          command: devCommand,
+          multiple: false,
+        })
+      : {
+          id: "dev",
+          label: "Dev server",
+          disabled: "No dev command",
+          render: () => <Dock.Tab title="Dev server">{null}</Dock.Tab>,
+        };
+    const agent: ToolDefinition = {
+      id: "agent",
+      label: "Agent",
+      render: () => (
+        <Dock.Tab title="Agent">
+          <AgentTab />
+        </Dock.Tab>
+      ),
+    };
+    return [terminalTool(options), dev, agent];
+  }, [workspaceKey, cwd, devCommand]);
+  const tools = toolsFor("right", [...FORGE_TOOLS, ...sharedTools], FORGE_TOOL_CONFIG);
 
   const content = (tab: DockTab) => {
     switch (tab.tool) {
@@ -80,10 +113,6 @@ export function RightPanel() {
         return workspace ? (
           <FilesTab key={workspace.id} workspace={workspace} changes={changes.data} />
         ) : null;
-      case "terminal":
-        return workspaceId ? (
-          <TerminalTab workspaceId={workspaceId} devCommand={devCommand} />
-        ) : null;
       default:
         return null;
     }
@@ -91,7 +120,7 @@ export function RightPanel() {
 
   return (
     <aside aria-label="Side panel" title={scope} className="flex h-full min-w-0 flex-col p-1">
-      <Dock key={workspaceKey} dock={dockFor(workspaceKey)} tools={FORGE_TOOLS}>
+      <Dock key={workspaceKey} dock={dockFor(workspaceKey)} tools={tools}>
         {(tab) => (
           <Dock.Tab
             title={label(tab.tool)}

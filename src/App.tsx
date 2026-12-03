@@ -8,7 +8,6 @@ import { ToastContainer } from "./components/ToastContainer";
 import { NewWorkspaceDialog } from "./components/workspaces/NewWorkspaceDialog";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useWorkspaceWatch } from "./hooks/useWorkspaceWatch";
-import { listenToTerminals } from "./lib/terminal-events";
 import { listenToChats } from "./store/chat";
 import { useSettingsStore } from "./store/settings";
 import { maybeOpenSetup } from "./store/setup";
@@ -22,7 +21,6 @@ import { MainView } from "./views/MainView";
 /** Loads theme and workspaces, then opens the most recent chat. */
 async function boot() {
   await listenToChats().catch((e) => reportError("Couldn't listen for agent events", e));
-  await listenToTerminals().catch((e) => reportError("Couldn't listen for terminal output", e));
   await listenForUpdateChecks().catch((e) => reportError("Couldn't listen for update checks", e));
   await useThemeStore
     .getState()
