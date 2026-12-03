@@ -212,10 +212,7 @@ export function LeftColumn() {
   return (
     <Nav label="Workspaces">
       <Nav.Header>
-        <div className="flex items-center gap-2 px-2 py-2 font-semibold">
-          <AnvilMark />
-          Forge
-        </div>
+        <Nav.Title icon={<AnvilMark />}>Forge</Nav.Title>
         <Nav.Row
           icon={<Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />}
           trailing={<kbd className="text-[11px] text-muted">⌘N</kbd>}

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { forgeLayout } from "../../store/layout";
 import { usePanelStore } from "../../store/panel";
@@ -82,4 +82,11 @@ it("keeps the workspace rail below 900px so navigation stays reachable", () => {
   render(<AppShell>main</AppShell>);
   act(() => setWidth(899));
   expect(screen.getByRole("navigation", { name: "Workspace rail" })).toBeInTheDocument();
+});
+
+it("shows the app name at the top of the left nav", () => {
+  setWidth(1440);
+  render(<AppShell>main</AppShell>);
+  const nav = screen.getByRole("navigation", { name: "Workspaces" });
+  expect(within(nav).getByText("Forge")).toHaveClass("font-semibold", "px-2", "py-2");
 });
