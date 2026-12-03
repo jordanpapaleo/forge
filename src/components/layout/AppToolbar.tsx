@@ -1,7 +1,13 @@
 // Title-bar strip: panel toggles, Back/Forward, and the workspace / chat breadcrumb.
 // Layout and controls match Helm's and Judgement's AppToolbar.
 import { Icon } from "@iconify/react";
-import { IconButton, PanelToggle, Toolbar, usePanelLayout } from "@jordanpapaleo/voltron-ui";
+import {
+  IconButton,
+  PanelToggle,
+  StatusPill,
+  Toolbar,
+  usePanelLayout,
+} from "@jordanpapaleo/voltron-ui";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../../lib/api";
 import { useScopedQuery } from "../../lib/scoped-query";
@@ -73,19 +79,13 @@ function GitHubPill() {
     );
   }
   return (
-    <button
-      type="button"
-      aria-label={label}
+    <StatusPill
+      tone={loggedIn ? "ok" : "neutral"}
+      label="GitHub"
+      ariaLabel={label}
       title={title}
       onClick={click}
-      className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] hover:bg-base-200"
-    >
-      <span
-        aria-hidden="true"
-        className={`h-2 w-2 rounded-full ${loggedIn ? "bg-success" : "bg-base-300"}`}
-      />
-      GitHub
-    </button>
+    />
   );
 }
 
@@ -99,9 +99,9 @@ function NotesPill() {
   if (!notes) return null;
   const label = `${notes.helm ? "Helm" : "Notes"} · ${notes.name}`;
   return (
-    <button
-      type="button"
-      aria-label={label}
+    <StatusPill
+      tone={notes.exists ? "ok" : "warning"}
+      label={label}
       title={
         notes.exists
           ? `Project notes: ${notes.path} — show in Finder`
@@ -110,14 +110,7 @@ function NotesPill() {
       onClick={() =>
         revealItemInDir(notes.path).catch((e) => reportError("Couldn't show the notes folder", e))
       }
-      className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] hover:bg-base-200"
-    >
-      <span
-        aria-hidden="true"
-        className={`h-2 w-2 rounded-full ${notes.exists ? "bg-success" : "bg-warning"}`}
-      />
-      {label}
-    </button>
+    />
   );
 }
 

@@ -65,11 +65,11 @@ it("a running chat shows a spinner and a missing folder shows a warning", () => 
 });
 
 it.each([
-  ["idle", "Idle"],
-  ["running", "Working"],
-  ["needsInput", "Needs attention: waiting for you"],
-  ["error", "Needs attention: the agent hit an error"],
-] as const)("a %s chat shows %s at the far right of its row", (status, label) => {
+  ["idle", "Idle", "neutral"],
+  ["running", "Working", "busy"],
+  ["needsInput", "Needs attention: waiting for you", "warning"],
+  ["error", "Needs attention: the agent hit an error", "error"],
+] as const)("a %s chat shows %s at the far right of its row", (status, label, tone) => {
   useWorkspacesStore.setState({
     workspaces: [workspace()],
     chatsByWorkspace: { w1: [chat({ status })] },
@@ -79,6 +79,7 @@ it.each([
   const row = screen.getByRole("button", { name: /OAuth consent screen/ });
   const badge = within(row).getByRole("img", { name: label });
   expect(row.lastElementChild).toBe(badge);
+  expect(badge).toHaveClass("vt-status-dot", `vt-status-${tone}`);
 });
 
 it("the settings gear opens settings", async () => {

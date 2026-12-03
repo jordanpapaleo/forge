@@ -50,7 +50,7 @@ it("brings both panels back at their widths when the window widens again", () =>
   forgeLayout.resize("left", 300);
   render(<AppShell>main</AppShell>);
   act(() => setWidth(899));
-  act(() => setWidth(900));
+  act(() => setWidth(1440));
   expect(document.getElementById("vt-panel-left")).toHaveStyle({ width: "300px" });
   expect(screen.getByRole("complementary", { name: "Side panel" })).toBeInTheDocument();
 });
@@ -99,4 +99,13 @@ it("shows the main area as one pane titled after the current screen, with its ac
   for (const name of ["Split right", "Split down", "Expand pane", "Close pane"]) {
     expect(within(pane).getByRole("button", { name })).toBeDisabled();
   }
+});
+
+it("shows a side panel narrower when the main area would drop below 320px, keeping its saved width", () => {
+  setWidth(900);
+  forgeLayout.resize("left", 300);
+  render(<AppShell>main</AppShell>);
+  const left = Number.parseFloat(document.getElementById("vt-panel-left")?.style.width ?? "");
+  expect(left).toBeLessThan(300);
+  expect(forgeLayout.getState().left?.width).toBe(300);
 });

@@ -1,6 +1,7 @@
 // One chat in the left panel or the rail flyout: title, age, and its status
 // (Idle / Working / Needs attention) at the far right.
 // Right-click: Rename, Delete chat….
+import { StatusDot } from "@jordanpapaleo/voltron-ui";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import type { Chat } from "../../bindings/Chat";
@@ -11,39 +12,14 @@ import { useWorkspacesStore } from "../../store/workspaces";
 import { ContextMenu } from "../menu/ContextMenu";
 import { InlineRename } from "../menu/InlineRename";
 
-/** Idle, Working, or Needs attention — shown at the far right of the row. */
+/** Idle, Working, or Needs attention — a shared status dot at the far right of the row. */
 export function ChatStatusBadge({ chat }: { chat: Chat }) {
-  if (chat.status === "running")
-    return (
-      <span
-        role="img"
-        aria-label="Working"
-        title="Working"
-        className="loading loading-spinner h-3 w-3 shrink-0 text-primary"
-      />
-    );
-  if (chat.status === "needsInput" || chat.status === "error") {
-    const label =
-      chat.status === "error"
-        ? "Needs attention: the agent hit an error"
-        : "Needs attention: waiting for you";
-    return (
-      <span
-        role="img"
-        aria-label={label}
-        title={label}
-        className={`h-2.5 w-2.5 shrink-0 rounded-full ${chat.status === "error" ? "bg-error" : "bg-warning"}`}
-      />
-    );
-  }
-  return (
-    <span
-      role="img"
-      aria-label="Idle"
-      title="Idle"
-      className="h-2.5 w-2.5 shrink-0 rounded-full border border-base-content/30"
-    />
-  );
+  if (chat.status === "running") return <StatusDot tone="busy" label="Working" />;
+  if (chat.status === "error")
+    return <StatusDot tone="error" label="Needs attention: the agent hit an error" />;
+  if (chat.status === "needsInput")
+    return <StatusDot tone="warning" label="Needs attention: waiting for you" />;
+  return <StatusDot tone="neutral" label="Idle" />;
 }
 
 export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {

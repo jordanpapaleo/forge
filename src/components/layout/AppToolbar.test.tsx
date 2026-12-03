@@ -78,6 +78,8 @@ it("the GitHub pill opens this workspace's repository on GitHub and explains its
     "title",
     "Open o/r on github.com. Green dot: the GitHub CLI is signed in, so pull requests and checks work.",
   );
+  expect(pill).toHaveClass("vt-status-pill");
+  expect(pill.querySelector(".vt-status-ok")).toBeInTheDocument();
   await userEvent.click(pill);
   expect(opener.openUrl).toHaveBeenCalledWith("https://github.com/o/r");
 });
@@ -99,6 +101,7 @@ it("signed out, the GitHub pill explains the grey dot and opens Settings › Git
     "title",
     "Grey dot: the GitHub CLI isn't signed in to github.com. Click to sign in (Settings › Git).",
   );
+  expect(pill.querySelector(".vt-status-neutral")).toBeInTheDocument();
   await userEvent.click(pill);
   expect(opener.openUrl).not.toHaveBeenCalled();
   expect(useUIStore.getState().settingsTab).toBe("git");
@@ -121,6 +124,7 @@ describe("project notes pill", () => {
     render(<AppToolbar />);
     const pill = screen.getByRole("button", { name: "Helm · Forge" });
     expect(pill).toHaveAttribute("title", "Project notes: /notes/forge — show in Finder");
+    expect(pill.querySelector(".vt-status-ok")).toBeInTheDocument();
     await userEvent.click(pill);
     expect(opener.revealItemInDir).toHaveBeenCalledWith("/notes/forge");
   });

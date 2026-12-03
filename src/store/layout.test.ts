@@ -14,10 +14,12 @@ it("persists toggles and widths across re-creation", () => {
   expect(createForgeLayout().getState().left).toEqual({ open: false, width: 300 });
 });
 
-it("clamps the left width", () => {
+it("keeps the left width's minimum but has no fixed maximum", () => {
   const layout = createForgeLayout();
   layout.resize("left", 5000);
-  expect(layout.getState().left?.width).toBe(LEFT_BOUNDS.max);
+  expect(layout.getState().left?.width).toBe(5000);
+  layout.resize("left", 10);
+  expect(layout.getState().left?.width).toBe(LEFT_BOUNDS.min);
 });
 
 it("carries over the left panel from the old forge.layout format", () => {

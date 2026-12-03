@@ -1,10 +1,11 @@
-// Right side panel: tabs for the current workspace and chat (W6). Each
-// workspace remembers its own tab, width and open state.
-import { useRef } from "react";
+// Right side panel: a Voltron Dock of tools for the current workspace and chat
+// (W6). Each workspace keeps its own dock (tabs, groups, splits), width and
+// open state.
+import { Dock, type DockTab } from "@jordanpapaleo/voltron-ui";
 import { api } from "../../lib/api";
 import { useScopedQuery } from "../../lib/scoped-query";
-import type { RightTab } from "../../store/layout";
-import { useCurrentPanel, usePanelStore } from "../../store/panel";
+import { dockFor, FORGE_TOOLS } from "../../store/dock";
+import { useCurrentPanel } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { ChangesTab } from "../panel/ChangesTab";
@@ -13,16 +14,6 @@ import { PrTab } from "../panel/PrTab";
 import { TerminalTab } from "../panel/TerminalTab";
 import { TodoTab } from "../panel/TodoTab";
 import { UsageTab } from "../panel/UsageTab";
-
-const TABS: { id: RightTab; label: string }[] = [
-  { id: "todo", label: "To do" },
-  { id: "terminal", label: "Terminal" },
-  { id: "files", label: "Files" },
-  { id: "browser", label: "Browser" },
-  { id: "usage", label: "Usage" },
-  { id: "changes", label: "Changes" },
-  { id: "pr", label: "PR" },
-];
 
 /** "workspace · chat title" for the tab bar tooltip (W6.8). */
 function useScopeLabel(): string {
@@ -53,56 +44,14 @@ export function RightPanel() {
   const workspace = useWorkspacesStore((s) => s.workspaces.find((w) => w.id === workspaceId));
   const devCommand = workspace?.devCommand ?? null;
   const changedCount = (changes.data ?? []).reduce((n, f) => n + f.changes.files.length, 0);
-  const { tab, workspaceKey } = useCurrentPanel();
-  const setTab = (t: RightTab) => usePanelStore.getState().setTab(workspaceKey, t);
+  const { workspaceKey } = useCurrentPanel();
   const scope = useScopeLabel();
-  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const move = (delta: number) => {
-    const i = TABS.findIndex((t) => t.id === tab);
-    const next = TABS[(i + delta + TABS.length) % TABS.length];
-    setTab(next.id);
-    refs.current[next.id]?.focus();
-  };
-  return (
-    <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col">
-      <div
-        role="tablist"
-        aria-label="Side panel tabs"
-        title={scope}
-        className="flex h-10 shrink-0 items-end gap-4 border-b border-subtle px-3"
-      >
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            ref={(el) => {
-              refs.current[t.id] = el;
-            }}
-            type="button"
-            role="tab"
-            aria-label={t.id === "todo" && openTodos > 0 ? `To do, ${openTodos} open` : undefined}
-            aria-selected={tab === t.id}
-            tabIndex={tab === t.id ? 0 : -1}
-            onClick={() => setTab(t.id)}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowRight") move(1);
-              if (e.key === "ArrowLeft") move(-1);
-            }}
-            className={`-mb-px border-b-2 pb-2 text-[13px] ${tab === t.id ? "border-primary font-semibold" : "border-transparent text-muted"}`}
-          >
-            {t.label}
-            {t.id === "todo" && openTodos > 0 && (
-              <span className="ml-1 rounded bg-primary/20 px-1 text-[10px] text-primary">
-                {openTodos}
-              </span>
-            )}
-            {t.id === "changes" && changedCount > 0 && (
-              <span className="ml-1 rounded bg-base-200 px-1 text-[10px]">+{changedCount}</span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" className="flex min-h-0 flex-1 flex-col">
-        {tab === "todo" && workspaceId ? (
+  const label = (id: string) => FORGE_TOOLS.find((t) => t.id === id)?.label ?? id;
+
+  const content = (tab: DockTab) => {
+    switch (tab.tool) {
+      case "todo":
+        return workspaceId ? (
           <TodoTab
             key={workspaceId}
             workspaceId={workspaceId}
@@ -110,30 +59,61 @@ export function RightPanel() {
             open={todos.data}
             reload={todos.reload}
           />
-        ) : tab === "changes" ? (
+        ) : null;
+      case "changes":
+        return (
           <ChangesTab
             key={workspaceId ?? "none"}
             folders={changes.data}
             requireSigned={workspace?.requireSigned ?? false}
           />
-        ) : tab === "pr" && workspace ? (
-          <PrTab key={workspace.id} workspace={workspace} />
-        ) : tab === "usage" ? (
-          chatId ? (
-            <UsageTab chatId={chatId} />
-          ) : (
-            <p className="p-4 text-[12px] text-muted">Open a chat to see its usage.</p>
-          )
-        ) : tab === "files" && workspace ? (
-          <FilesTab key={workspace.id} workspace={workspace} changes={changes.data} />
-        ) : tab === "terminal" && workspaceId ? (
-          <TerminalTab workspaceId={workspaceId} devCommand={devCommand} />
+        );
+      case "pr":
+        return workspace ? <PrTab key={workspace.id} workspace={workspace} /> : null;
+      case "usage":
+        return chatId ? (
+          <UsageTab chatId={chatId} />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
-            {TABS.find((t) => t.id === tab)?.label} arrives with the side-panel plan.
-          </div>
+          <p className="p-4 text-[12px] text-muted">Open a chat to see its usage.</p>
+        );
+      case "files":
+        return workspace ? (
+          <FilesTab key={workspace.id} workspace={workspace} changes={changes.data} />
+        ) : null;
+      case "terminal":
+        return workspaceId ? (
+          <TerminalTab workspaceId={workspaceId} devCommand={devCommand} />
+        ) : null;
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <aside aria-label="Side panel" title={scope} className="flex h-full min-w-0 flex-col p-1">
+      <Dock key={workspaceKey} dock={dockFor(workspaceKey)} tools={FORGE_TOOLS}>
+        {(tab) => (
+          <Dock.Tab
+            title={label(tab.tool)}
+            label={tab.tool === "todo" && openTodos > 0 ? `To do, ${openTodos} open` : undefined}
+            badge={
+              tab.tool === "todo" && openTodos > 0
+                ? openTodos
+                : tab.tool === "changes" && changedCount > 0
+                  ? `+${changedCount}`
+                  : undefined
+            }
+          >
+            {content(tab) ?? (
+              <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
+                {tab.tool === "browser"
+                  ? "Browser arrives with the side-panel plan."
+                  : `Pick a workspace to use ${label(tab.tool)}.`}
+              </div>
+            )}
+          </Dock.Tab>
         )}
-      </div>
+      </Dock>
     </aside>
   );
 }

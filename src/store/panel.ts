@@ -3,6 +3,7 @@
  * Saved in localStorage under `forge.panel.<workspaceId>`.
  */
 import { create } from "zustand";
+import { dockFor } from "./dock";
 import { clampRight, RIGHT_BOUNDS, type RightTab } from "./layout";
 import { useUIStore } from "./ui";
 
@@ -80,9 +81,10 @@ export function useCurrentPanel(): PanelState & { workspaceKey: string } {
   return { ...state, workspaceKey };
 }
 
-/** Selects a tab for the current workspace and opens the panel (deep links). */
+/** Opens the panel and focuses (or opens) the tool in the current workspace's dock. */
 export function openPanel(tab: RightTab) {
   const id = currentWorkspaceKey();
   usePanelStore.getState().setTab(id, tab);
   usePanelStore.getState().setOpen(id, true);
+  dockFor(id).openTool({ id: tab });
 }
