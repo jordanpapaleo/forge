@@ -1197,3 +1197,17 @@ fn without_the_todo_server_nothing_is_added() {
     assert!(!args.contains("--mcp-config"), "{args}");
     assert!(!args.contains("To do list"), "{args}");
 }
+
+#[test]
+fn a_steered_message_does_not_leave_the_chat_working() {
+    let env = Env::new("steer", "simple_read.jsonl");
+    env.send("one");
+    wait_status(&env, ChatStatus::Running);
+    env.send("two");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    wait_status(&env, ChatStatus::Idle);
+    let events = env.store.list_events(&env.chat.id, None).unwrap();
+    assert!(events
+        .iter()
+        .any(|e| matches!(e.event, ForgeEvent::MessageSteered)));
+}

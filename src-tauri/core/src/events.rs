@@ -117,6 +117,9 @@ pub enum ForgeEvent {
         message: String,
         retryable: bool,
     },
+    /// The agent took the latest queued message into the running turn
+    /// (steering) instead of giving it a turn of its own.
+    MessageSteered,
 }
 
 impl ForgeEvent {

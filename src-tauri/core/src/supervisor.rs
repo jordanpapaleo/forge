@@ -6,8 +6,8 @@
 //! when needed). A reader thread feeds stdout to the runtime's `AgentDriver`,
 //! stores the resulting `ForgeEvent`s, hands them to the `Sink` (the app emits
 //! them to the window), and writes the driver's replies back. Each message is
-//! one turn; a message sent while a turn runs is queued (by Claude Code, or by
-//! the Codex driver) and gets its own turn. Processes outlive chat switches;
+//! one turn; a message sent while a turn runs is steered into it when the
+//! agent takes it mid-turn (`MessageSteered`), else queued for its own turn. Processes outlive chat switches;
 //! idle ones are reaped and resumed on the next message.
 
 use std::collections::HashMap;
@@ -841,6 +841,8 @@ impl Inner {
                 }
                 ForgeEvent::RuntimeError { .. } => errored = true,
                 ForgeEvent::TurnFinished { .. } => turns_done += 1,
+                // A queued message joined the running turn: no turn of its own.
+                ForgeEvent::MessageSteered => turns_done += 1,
                 _ => {}
             }
         }

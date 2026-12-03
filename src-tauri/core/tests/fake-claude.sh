@@ -20,6 +20,19 @@ while IFS= read -r line; do
       n=$((n + 1))
       printf '%s\n' "$line" >> "$FAKE_STDIN"
       mode="$FAKE_MODE"
+      # steer: the first message starts a turn that waits; the second is
+      # echoed mid-turn (a steer) and the one turn then ends.
+      if [ "$mode" = "steer" ]; then
+        if [ "$n" -eq 1 ]; then
+          echo '{"type":"user","isReplay":true,"parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"one"}]}}'
+          echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t7","name":"Bash","input":{"command":"sleep 1"}}]}}'
+        else
+          echo '{"type":"user","isReplay":true,"parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"two"}]}}'
+          echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t7","content":"ok"}]}}'
+          echo '{"type":"result","subtype":"success","is_error":false,"result":"done","usage":{},"modelUsage":{},"total_cost_usd":0}'
+        fi
+        continue
+      fi
       if [ "$mode" = "first-then-hang" ]; then
         if [ "$n" -eq 1 ]; then mode=replay; else mode=hang; fi
       fi

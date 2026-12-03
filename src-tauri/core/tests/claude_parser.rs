@@ -343,3 +343,40 @@ fn old_session_started_without_slash_commands_deserializes() {
         matches!(e, ForgeEvent::SessionStarted { ref slash_commands, .. } if slash_commands.is_empty())
     );
 }
+
+#[test]
+fn a_message_echoed_mid_turn_is_a_steer_and_one_echoed_when_idle_is_not() {
+    use forge_core::events::ForgeEvent;
+    use forge_core::runtime::claude::parser::ClaudeStreamParser;
+    let replay = |text: &str| {
+        format!(
+            r#"{{"type":"user","isReplay":true,"parent_tool_use_id":null,"message":{{"role":"user","content":[{{"type":"text","text":"{text}"}}]}}}}"#
+        )
+    };
+    let text =
+        r#"{"type":"assistant","message":{"content":[{"type":"text","text":"ALPHA"}],"usage":{}}}"#;
+    let result = r#"{"type":"result","subtype":"success","is_error":false,"result":"ALPHA","usage":{},"modelUsage":{},"total_cost_usd":0}"#;
+    let mut p = ClaudeStreamParser::new();
+    let mut events = vec![];
+    for line in [
+        replay("first"),
+        text.to_string(),
+        replay("steer"),
+        result.to_string(),
+        replay("next"),
+        text.to_string(),
+        result.to_string(),
+    ] {
+        events.extend(p.feed(&line));
+    }
+    let steers = events
+        .iter()
+        .filter(|e| matches!(e, ForgeEvent::MessageSteered))
+        .count();
+    assert_eq!(steers, 1, "{events:?}");
+    let pos = |pred: &dyn Fn(&ForgeEvent) -> bool| events.iter().position(pred).unwrap();
+    assert!(
+        pos(&|e| matches!(e, ForgeEvent::MessageSteered))
+            < pos(&|e| matches!(e, ForgeEvent::TurnFinished { .. }))
+    );
+}

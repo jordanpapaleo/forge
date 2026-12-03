@@ -29,6 +29,8 @@ pub struct ClaudeStreamParser {
     order: Vec<String>,
     last_context_tokens: u64,
     interrupted: bool,
+    /// A turn is under way (its first message was echoed, or output began).
+    in_turn: bool,
 }
 
 impl Default for ClaudeStreamParser {
@@ -55,6 +57,7 @@ impl ClaudeStreamParser {
             order: Vec::new(),
             last_context_tokens: 0,
             interrupted: false,
+            in_turn: false,
         }
     }
 
@@ -70,10 +73,28 @@ impl ClaudeStreamParser {
         };
         match v["type"].as_str() {
             Some("system") if v["subtype"] == "init" => vec![session_started(&v)],
-            Some("stream_event") => self.stream_event(&v["event"]),
-            Some("assistant") => self.assistant(&v),
+            Some("stream_event") => {
+                self.in_turn = true;
+                self.stream_event(&v["event"])
+            }
+            Some("assistant") => {
+                self.in_turn = true;
+                self.assistant(&v)
+            }
+            // `--replay-user-messages`: Claude Code echoes each message when it
+            // takes it. One taken while a turn runs was steered into it.
+            Some("user") if v["isReplay"] == true && v["parent_tool_use_id"].is_null() => {
+                if std::mem::replace(&mut self.in_turn, true) {
+                    vec![ForgeEvent::MessageSteered]
+                } else {
+                    Vec::new()
+                }
+            }
             Some("user") => self.user(&v),
-            Some("result") => self.result(&v),
+            Some("result") => {
+                self.in_turn = false;
+                self.result(&v)
+            }
             _ => Vec::new(),
         }
     }

@@ -236,26 +236,58 @@ fn other_server_requests_get_answered() {
     assert_eq!(unknown.replies[0]["error"]["code"], -32601);
 }
 
-#[test]
-fn a_message_during_a_turn_is_queued_until_it_ends() {
+/// Runs edit-and-run.jsonl, sending "second" right after the turn starts and
+/// answering Codex's reply to it with `answer` (Ok: steered, Err: refused).
+fn steer_mid_turn(answer: Result<(), &str>) -> (Vec<ForgeEvent>, Vec<Value>, Vec<Value>) {
     let mut d = CodexDriver::new(start(AgentMode::Agent));
     d.start();
     d.user_message("first", &[]).unwrap();
-    let mut queued_reply = vec![];
+    let mut steer = vec![];
+    let mut events = vec![];
+    let mut after = vec![];
     for line in server_lines("edit-and-run.jsonl") {
-        if line.contains("\"turn/started\"") {
-            d.feed(&line);
-            assert!(d.user_message("second", &[]).unwrap().is_empty());
-            continue;
-        }
         let fed = d.feed(&line);
+        events.extend(fed.events);
         if line.contains("\"turn/completed\"") {
-            queued_reply = fed.replies;
+            after = fed.replies;
+        }
+        if line.contains("\"turn/started\"") {
+            steer = d.user_message("second", &[]).unwrap();
+            let id = steer[0]["id"].clone();
+            let reply = match answer {
+                Ok(()) => json!({"jsonrpc":"2.0","id":id,"result":{"turnId":"t"}}),
+                Err(m) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":m}}),
+            };
+            events.extend(d.feed(&reply.to_string()).events);
         }
     }
-    assert_eq!(queued_reply.len(), 1);
-    assert_eq!(method(&queued_reply[0]), "turn/start");
-    assert_eq!(queued_reply[0]["params"]["input"][0]["text"], "second");
+    (events, steer, after)
+}
+
+#[test]
+fn a_message_during_a_turn_steers_it() {
+    let (events, steer, after) = steer_mid_turn(Ok(()));
+    assert_eq!(steer.len(), 1);
+    assert_eq!(method(&steer[0]), "turn/steer");
+    assert_eq!(steer[0]["params"]["input"][0]["text"], "second");
+    assert!(steer[0]["params"]["expectedTurnId"].is_string());
+    assert!(steer[0]["params"]["threadId"].is_string());
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, ForgeEvent::MessageSteered)));
+    // No separate turn for it afterwards.
+    assert!(after.is_empty(), "{after:?}");
+}
+
+#[test]
+fn a_refused_steer_waits_for_its_own_turn() {
+    let (events, _, after) = steer_mid_turn(Err("turn is not steerable"));
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, ForgeEvent::MessageSteered)));
+    assert_eq!(after.len(), 1);
+    assert_eq!(method(&after[0]), "turn/start");
+    assert_eq!(after[0]["params"]["input"][0]["text"], "second");
 }
 
 #[test]

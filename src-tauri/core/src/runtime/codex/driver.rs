@@ -29,11 +29,13 @@ pub struct CodexStart {
 }
 
 /// What a response we're waiting for answers.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Pending {
     Initialize,
     Thread,
     Turn,
+    /// `turn/steer` for this input; refused, it waits for its own turn.
+    Steer(Vec<Value>),
     Other,
 }
 
@@ -240,6 +242,15 @@ impl CodexDriver {
                         .to_string();
                     fed.events.extend(self.end_turn(false, Some(message)));
                     fed.replies.extend(self.next_turn());
+                }
+            }
+            Pending::Steer(input) => {
+                if error.is_some() {
+                    // Not steerable (or the turn just ended): its own turn.
+                    self.queue.push_back(input);
+                    fed.replies.extend(self.next_turn());
+                } else {
+                    fed.events.push(ForgeEvent::MessageSteered);
                 }
             }
             Pending::Other => {}
@@ -505,6 +516,17 @@ impl AgentDriver for CodexDriver {
         }
         for a in attachments {
             input.push(json!({ "type": "localImage", "path": a.path }));
+        }
+        // A running turn takes the message now (steering), unless others
+        // are already waiting, which keeps the order.
+        if self.running && self.queue.is_empty() {
+            if let (Some(thread), Some(turn)) = (self.thread_id.clone(), self.turn_id.clone()) {
+                return Ok(vec![self.request(
+                    "turn/steer",
+                    json!({ "threadId": thread, "expectedTurnId": turn, "input": input }),
+                    Pending::Steer(input),
+                )]);
+            }
         }
         self.queue.push_back(input);
         Ok(self.next_turn())

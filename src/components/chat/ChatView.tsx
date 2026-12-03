@@ -148,6 +148,13 @@ export function ChatView({ chatId }: { chatId: string }) {
             // biome-ignore lint/suspicious/noArrayIndexKey: turns are append-only
             <div key={i} className="flex flex-col gap-3">
               {t.user && <UserBubble user={t.user} />}
+              {t.steers?.map((m, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: steers are append-only
+                <div key={j} className="flex flex-col items-end gap-1">
+                  <span className="text-[11px] text-muted">Added mid-turn</span>
+                  <UserBubble user={{ ...m, queued: false }} />
+                </div>
+              ))}
               {t.status !== "pending" && <AgentTurn turn={t} onRetry={retry} />}
             </div>
           ))}

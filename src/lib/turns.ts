@@ -3,8 +3,9 @@
  * history and live events, so a reloaded chat looks like the live one.
  *
  * Agent events go to the earliest unfinished turn. A message sent while the
- * agent works becomes a "pending" turn (shown as queued) and starts when the
- * running turn finishes.
+ * agent works becomes a "pending" turn (shown as queued): it starts when the
+ * running turn finishes, or joins it if the agent takes it mid-turn
+ * (`messageSteered`).
  */
 import type { Attachment } from "../bindings/Attachment";
 import type { ForgeEvent } from "../bindings/ForgeEvent";
@@ -43,6 +44,8 @@ export interface Turn {
     costUsd: number;
   };
   stopped?: boolean;
+  /** Messages sent while it ran that the agent took into this turn. */
+  steers?: { text: string; attachments: Attachment[] }[];
 }
 
 function newTurn(user: Turn["user"], status: Turn["status"]): Turn {
@@ -59,6 +62,18 @@ export function applyEvent(turns: Turn[], e: ForgeEvent, at?: string): Turn[] {
     const user = { text: e.text, queued: e.queued, attachments: e.attachments, at };
     const busy = turns.some((t) => t.status !== "done");
     return [...turns, newTurn(user, e.queued && busy ? "pending" : "running")];
+  }
+  if (e.type === "messageSteered") {
+    // The first waiting message joined the running turn.
+    const queued = turns.findIndex((t) => t.status === "pending");
+    const running = turns.findIndex((t) => t.status === "running");
+    if (queued < 0 || running < 0) return turns;
+    const user = turns[queued].user;
+    const steer = { text: user?.text ?? "", attachments: user?.attachments ?? [] };
+    const next = turns.filter((_, i) => i !== queued);
+    const at = running < queued ? running : running - 1;
+    next[at] = { ...next[at], steers: [...(next[at].steers ?? []), steer] };
+    return next;
   }
   let index = turns.findIndex((t) => t.status === "running");
   if (index < 0) index = turns.findIndex((t) => t.status === "pending");

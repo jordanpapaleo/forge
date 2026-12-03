@@ -151,3 +151,27 @@ it("an error with no turns yet still shows (Claude not installed on a new chat)"
   expect(turns[0].error?.message).toMatch(/isn't installed/);
   expect(turns[0].status).toBe("done");
 });
+
+it("a steered message leaves the queue and joins the running turn", () => {
+  let turns = reduceEvents([
+    user("first"),
+    { type: "textDelta", text: "working" },
+    user("also do B", true),
+  ]);
+  turns = applyEvent(turns, { type: "messageSteered" }, "2026-12-03T01:00:00Z");
+  expect(turns).toHaveLength(1);
+  expect(turns[0].status).toBe("running");
+  expect(turns[0].steers).toEqual([{ text: "also do B", attachments: [] }]);
+  turns = applyEvent(turns, { type: "textDone", text: "did A and B" });
+  turns = applyEvent(turns, turnDone());
+  expect(turns.map((t) => t.status)).toEqual(["done"]);
+  expect(turns[0].text).toBe("did A and B");
+});
+
+it("with two queued, a steer takes the first and the second still waits", () => {
+  let turns = reduceEvents([user("first"), user("one", true), user("two", true)]);
+  turns = applyEvent(turns, { type: "messageSteered" });
+  expect(turns.map((t) => t.user?.text)).toEqual(["first", "two"]);
+  expect(turns[0].steers?.map((s) => s.text)).toEqual(["one"]);
+  expect(turns[1].status).toBe("pending");
+});

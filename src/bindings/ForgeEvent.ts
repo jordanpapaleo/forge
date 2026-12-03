@@ -13,4 +13,4 @@ slashCommands: Array<string>, } | { "type": "userMessage", text: string, queued:
 /**
  * Input tokens over every request in the turn (uncached part).
  */
-requestInputTokens: number, cacheReadTokens: number, cacheWriteTokens: number, } | { "type": "runtimeError", message: string, retryable: boolean, };
+requestInputTokens: number, cacheReadTokens: number, cacheWriteTokens: number, } | { "type": "runtimeError", message: string, retryable: boolean, } | { "type": "messageSteered" };

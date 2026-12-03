@@ -225,3 +225,23 @@ describe("under the chat box", () => {
     expect(usePanelStore.getState().byWorkspace.w1.open).toBe(true);
   });
 });
+
+it("a message steered into the running turn shows inside it, not as queued", async () => {
+  render(<ChatView chatId="c1" />);
+  await screen.findByText("What should we work on?");
+  act(() => {
+    useChatStore.getState().receive("c1", userMsg("build it", 1));
+    useChatStore.getState().receive("c1", {
+      seq: 2,
+      at: "",
+      event: { type: "userMessage", text: "also add tests", queued: true, attachments: [] },
+    });
+  });
+  expect(screen.getByText(/Queued/i)).toBeInTheDocument();
+  act(() => {
+    useChatStore.getState().receive("c1", { seq: 3, at: "", event: { type: "messageSteered" } });
+  });
+  expect(screen.queryByText(/Queued/i)).not.toBeInTheDocument();
+  expect(screen.getByText("Added mid-turn")).toBeInTheDocument();
+  expect(screen.getByText("also add tests")).toBeInTheDocument();
+});

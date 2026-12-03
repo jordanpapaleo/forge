@@ -62,6 +62,7 @@ pub fn claude_args(spec: &LaunchSpec) -> Vec<String> {
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        "--replay-user-messages",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -198,6 +199,9 @@ mod tests {
             assert!(args.contains(&f.to_string()), "{f}");
         }
         assert_eq!(after(&args, "--input-format"), vec!["stream-json"]);
+        // Each message is echoed when Claude Code takes it, so a mid-turn
+        // message is seen as a steer.
+        assert!(args.contains(&"--replay-user-messages".to_string()));
         assert_eq!(after(&args, "--output-format"), vec!["stream-json"]);
     }
 
