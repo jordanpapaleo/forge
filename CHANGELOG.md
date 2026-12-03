@@ -1,3 +1,7 @@
+## v0.3.2 — 2026-12-02
+
+- feat: To do — what AI needs from you, editable by agents
+
 ## v0.3.1 — 2026-12-02
 
 - feat: link a workspace to its project notes (a Helm project or any folder)
