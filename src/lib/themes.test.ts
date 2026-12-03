@@ -22,7 +22,7 @@ it("ships Helm's 15 themes", () => {
 
 it("derives muted at 64% and border at 10% of base-content", () => {
   injectThemeStyles();
-  const css = document.getElementById("forge-themes")?.textContent ?? "";
+  const css = document.getElementById("voltron-themes")?.textContent ?? "";
   expect(css).toContain(
     "--color-muted: color-mix(in oklch, var(--color-base-content) 64%, transparent)",
   );
