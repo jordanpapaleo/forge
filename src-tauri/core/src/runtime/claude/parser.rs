@@ -21,6 +21,10 @@ struct RunningStep {
     input: Value,
 }
 
+const COMPACT_STEP: &str = "compact";
+/// The step shown while an agent compacts the conversation.
+pub const COMPACT_TARGET: &str = "Compacting the conversation";
+
 pub struct ClaudeStreamParser {
     clock: Clock,
     thinking_started_at: Option<u64>,
@@ -73,6 +77,28 @@ impl ClaudeStreamParser {
         };
         match v["type"].as_str() {
             Some("system") if v["subtype"] == "init" => vec![session_started(&v)],
+            // `/compact`: shown as a step while Claude Code summarizes.
+            Some("system") if v["subtype"] == "status" && v["status"] == "compacting" => {
+                vec![ForgeEvent::StepStarted {
+                    step_id: COMPACT_STEP.into(),
+                    kind: StepKind::Tool,
+                    target: COMPACT_TARGET.into(),
+                    tool_name: "compact".into(),
+                }]
+            }
+            Some("system") if v["subtype"] == "status" && !v["compact_result"].is_null() => {
+                vec![ForgeEvent::StepFinished {
+                    step_id: COMPACT_STEP.into(),
+                    status: if v["compact_result"] == "success" {
+                        StepStatus::Done
+                    } else {
+                        StepStatus::Failed
+                    },
+                    lines_added: 0,
+                    lines_removed: 0,
+                    output_excerpt: String::new(),
+                }]
+            }
             Some("stream_event") => {
                 self.in_turn = true;
                 self.stream_event(&v["event"])

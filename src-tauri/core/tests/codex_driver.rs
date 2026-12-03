@@ -291,6 +291,42 @@ fn a_refused_steer_waits_for_its_own_turn() {
 }
 
 #[test]
+fn slash_compact_compacts_the_thread_as_a_turn() {
+    let mut d = CodexDriver::new(start(AgentMode::Agent));
+    d.start();
+    // Handshake: initialize, then thread/start.
+    let init = json!({"jsonrpc":"2.0","id":1,"result":{"userAgent":"forge/0.169.0 (x)"}});
+    let replies = d.feed(&init.to_string()).replies;
+    let thread_req = replies
+        .iter()
+        .find(|r| method(r) == "thread/start")
+        .unwrap()
+        .clone();
+    let thread =
+        json!({"jsonrpc":"2.0","id":thread_req["id"],"result":{"thread":{"id":"th1"},"model":"m"}});
+    d.feed(&thread.to_string());
+    let sent = d.user_message("/compact", &[]).unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(method(&sent[0]), "thread/compact/start");
+    assert_eq!(sent[0]["params"]["threadId"], "th1");
+    let mut events = vec![];
+    for n in [
+        json!({"jsonrpc":"2.0","method":"turn/started","params":{"turn":{"id":"tc"}}}),
+        json!({"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"c1","type":"contextCompaction"}}}),
+        json!({"jsonrpc":"2.0","method":"item/completed","params":{"item":{"id":"c1","type":"contextCompaction"}}}),
+        json!({"jsonrpc":"2.0","method":"turn/completed","params":{"turn":{"id":"tc","status":"completed"}}}),
+    ] {
+        events.extend(d.feed(&n.to_string()).events);
+    }
+    assert!(events.iter().any(|e| matches!(e, ForgeEvent::StepStarted { target, .. } if target == "Compacting the conversation")), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, ForgeEvent::StepFinished { step_id, status: StepStatus::Done, .. } if step_id == "c1")));
+    assert!(matches!(
+        events.last(),
+        Some(ForgeEvent::TurnFinished { .. })
+    ));
+}
+
+#[test]
 fn images_are_local_image_inputs() {
     let mut d = CodexDriver::new(start(AgentMode::Agent));
     d.start();

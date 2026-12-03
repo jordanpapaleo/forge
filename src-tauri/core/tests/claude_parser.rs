@@ -380,3 +380,35 @@ fn a_message_echoed_mid_turn_is_a_steer_and_one_echoed_when_idle_is_not() {
             < pos(&|e| matches!(e, ForgeEvent::TurnFinished { .. }))
     );
 }
+
+#[test]
+fn compaction_shows_as_a_step() {
+    let mut p = ClaudeStreamParser::new();
+    let mut events = vec![];
+    for line in [
+        r#"{"type":"system","subtype":"status","status":"compacting"}"#,
+        r#"{"type":"system","subtype":"status","status":null,"compact_result":"success"}"#,
+        r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":40000}}"#,
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"","usage":{},"modelUsage":{},"total_cost_usd":0}"#,
+    ] {
+        events.extend(p.feed(line));
+    }
+    assert!(
+        matches!(&events[0], ForgeEvent::StepStarted { kind: StepKind::Tool, target, .. } if target == "Compacting the conversation"),
+        "{events:?}"
+    );
+    assert!(
+        matches!(
+            &events[1],
+            ForgeEvent::StepFinished {
+                status: StepStatus::Done,
+                ..
+            }
+        ),
+        "{events:?}"
+    );
+    assert!(matches!(
+        events.last(),
+        Some(ForgeEvent::TurnFinished { .. })
+    ));
+}

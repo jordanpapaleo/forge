@@ -39,6 +39,14 @@ enum Pending {
     Other,
 }
 
+/// A message waiting for its turn.
+#[derive(Debug, Clone, PartialEq)]
+enum Queued {
+    Input(Vec<Value>),
+    /// `/compact`: compact the thread (Codex runs it as a turn).
+    Compact,
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 struct Usage {
     input: u64,
@@ -65,7 +73,7 @@ pub struct CodexDriver {
     interrupt_requested: bool,
     /// Set when the thread couldn't start or resume: later messages fail fast.
     failed: Option<String>,
-    queue: VecDeque<Vec<Value>>,
+    queue: VecDeque<Queued>,
     /// Text streamed so far per agent message (kept if the turn is stopped).
     open_text: HashMap<String, String>,
     thinking: HashMap<String, String>,
@@ -126,7 +134,18 @@ impl CodexDriver {
             return vec![];
         }
         match self.queue.pop_front() {
-            Some(input) => vec![self.turn_start(input)],
+            Some(Queued::Input(input)) => vec![self.turn_start(input)],
+            Some(Queued::Compact) => {
+                self.running = true;
+                self.turn_id = None;
+                self.total_at_turn_start = self.total;
+                let thread = self.thread_id.clone();
+                vec![self.request(
+                    "thread/compact/start",
+                    json!({ "threadId": thread }),
+                    Pending::Turn,
+                )]
+            }
             None => vec![],
         }
     }
@@ -247,7 +266,7 @@ impl CodexDriver {
             Pending::Steer(input) => {
                 if error.is_some() {
                     // Not steerable (or the turn just ended): its own turn.
-                    self.queue.push_back(input);
+                    self.queue.push_back(Queued::Input(input));
                     fed.replies.extend(self.next_turn());
                 } else {
                     fed.events.push(ForgeEvent::MessageSteered);
@@ -396,6 +415,12 @@ impl CodexDriver {
                 ),
                 tool_name: item["tool"].as_str().unwrap_or("mcp").into(),
             }],
+            "contextCompaction" => vec![ForgeEvent::StepStarted {
+                step_id: id.into(),
+                kind: StepKind::Tool,
+                target: crate::runtime::claude::parser::COMPACT_TARGET.into(),
+                tool_name: "compact".into(),
+            }],
             "webSearch" => vec![ForgeEvent::StepStarted {
                 step_id: id.into(),
                 kind: StepKind::Browser,
@@ -476,7 +501,7 @@ impl CodexDriver {
                     }
                 })
                 .collect(),
-            "mcpToolCall" | "webSearch" => vec![ForgeEvent::StepFinished {
+            "mcpToolCall" | "webSearch" | "contextCompaction" => vec![ForgeEvent::StepFinished {
                 step_id: id.into(),
                 status: if item["error"].is_null() {
                     step_status(status)
@@ -510,6 +535,10 @@ impl AgentDriver for CodexDriver {
         if let Some(message) = &self.failed {
             return Err(message.clone());
         }
+        if text.trim() == "/compact" && attachments.is_empty() {
+            self.queue.push_back(Queued::Compact);
+            return Ok(self.next_turn());
+        }
         let mut input = Vec::new();
         if !text.trim().is_empty() || attachments.is_empty() {
             input.push(json!({ "type": "text", "text": text }));
@@ -528,7 +557,7 @@ impl AgentDriver for CodexDriver {
                 )]);
             }
         }
-        self.queue.push_back(input);
+        self.queue.push_back(Queued::Input(input));
         Ok(self.next_turn())
     }
 
