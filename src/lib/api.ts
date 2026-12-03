@@ -18,6 +18,7 @@ import type { FileDiff } from "../bindings/FileDiff";
 import type { FolderChangesView } from "../bindings/FolderChangesView";
 import type { GhStatus } from "../bindings/GhStatus";
 import type { NewFolder } from "../bindings/NewFolder";
+import type { NewTodo } from "../bindings/NewTodo";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
 import type { NotesInspect } from "../bindings/NotesInspect";
 import type { Preview } from "../bindings/Preview";
@@ -28,6 +29,8 @@ import type { SendOptions } from "../bindings/SendOptions";
 import type { SessionInfo } from "../bindings/SessionInfo";
 import type { StoredEvent } from "../bindings/StoredEvent";
 import type { TermKind } from "../bindings/TermKind";
+import type { Todo } from "../bindings/Todo";
+import type { TodoStatus } from "../bindings/TodoStatus";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -80,6 +83,11 @@ export const api = {
   codexSignInCancel: () => invoke<null>("codex_sign_in_cancel"),
   codexSignInUrl: () => invoke<string | null>("codex_sign_in_url"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
+  todosList: (workspaceId: string, includeClosed: boolean) =>
+    invoke<Todo[]>("todos_list", { workspaceId, includeClosed }),
+  todoAdd: (workspaceId: string, item: NewTodo) => invoke<Todo>("todo_add", { workspaceId, item }),
+  todoSetStatus: (id: string, status: TodoStatus, note: string | null) =>
+    invoke<Todo>("todo_set_status", { id, status, note }),
   /** A folder picked as project notes: does it exist, and is it a Helm project? */
   notesInspect: (path: string) => invoke<NotesInspect>("notes_inspect", { path }),
   connectionsList: () => invoke<ConnectionView[]>("connections_list"),

@@ -10,6 +10,7 @@ pub mod files;
 pub mod folder_meta;
 pub mod git;
 pub mod github;
+pub mod mcp;
 pub mod notes;
 pub mod pty;
 pub mod runtime;

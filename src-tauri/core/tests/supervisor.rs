@@ -1098,3 +1098,102 @@ fn notes_that_are_the_workspace_folder_still_get_the_instruction_without_a_secon
     assert!(args.contains("--append-system-prompt"), "{args}");
     assert!(!args.contains("--add-dir"), "{args}");
 }
+
+#[test]
+fn claude_chats_get_the_forge_todo_server_preapproved_and_explained() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    let db = env.dir.path().join("forge.db");
+    let sup = Supervisor::new(env.store.clone(), env.sink.clone())
+        .with_claude_path(PathBuf::from(format!(
+            "{}/tests/fake-claude.sh",
+            env!("CARGO_MANIFEST_DIR")
+        )))
+        .with_env(vec![
+            ("FAKE_MODE".into(), "replay".into()),
+            (
+                "FAKE_FIXTURE".into(),
+                format!(
+                    "{}/tests/fixtures/claude/simple_read.jsonl",
+                    env!("CARGO_MANIFEST_DIR")
+                ),
+            ),
+            (
+                "FAKE_ARGS".into(),
+                env.dir.path().join("args.log").display().to_string(),
+            ),
+            (
+                "FAKE_STDIN".into(),
+                env.dir.path().join("stdin.log").display().to_string(),
+            ),
+        ])
+        .with_todo_server(PathBuf::from("/Apps/Forge"), db.clone());
+    sup.send(&env.chat.id, "hi", vec![], SendOptions::default())
+        .unwrap();
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let args = env.file("args.log");
+    assert!(args.contains("--mcp-config"), "{args}");
+    assert!(args.contains(r#""command":"/Apps/Forge""#), "{args}");
+    assert!(args.contains(r#""args":["--mcp-todos"]"#), "{args}");
+    assert!(
+        args.contains(&format!(r#""FORGE_WORKSPACE":"{}""#, env.chat.workspace_id)),
+        "{args}"
+    );
+    assert!(
+        args.contains(&format!(r#""FORGE_CHAT":"{}""#, env.chat.id)),
+        "{args}"
+    );
+    assert!(args.contains("--allowedTools mcp__forge"), "{args}");
+    assert!(args.contains("To do list"), "{args}");
+}
+
+#[test]
+fn codex_chats_get_the_forge_todo_server() {
+    let env = Env::codex("replay");
+    let manifest = env!("CARGO_MANIFEST_DIR");
+    let d = env.dir.path();
+    let sup = Supervisor::new(env.store.clone(), env.sink.clone())
+        .with_codex_path(PathBuf::from(format!("{manifest}/tests/fake-codex.py")))
+        .with_env(vec![
+            ("FAKE_MODE".into(), "replay".into()),
+            (
+                "FAKE_CODEX_FIXTURE".into(),
+                format!("{manifest}/tests/fixtures/codex/edit-and-run.jsonl"),
+            ),
+            ("FAKE_ARGS".into(), d.join("args.log").display().to_string()),
+            (
+                "FAKE_STDIN".into(),
+                d.join("stdin.log").display().to_string(),
+            ),
+        ])
+        .with_todo_server(PathBuf::from("/Apps/Forge"), d.join("forge.db"));
+    sup.send(&env.chat.id, "hi", vec![], SendOptions::default())
+        .unwrap();
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let args = env.file("args.log");
+    assert!(
+        args.contains(r#"mcp_servers.forge.command="/Apps/Forge""#),
+        "{args}"
+    );
+    assert!(
+        args.contains(r#"mcp_servers.forge.args=["--mcp-todos"]"#),
+        "{args}"
+    );
+    assert!(args.contains("mcp_servers.forge.env={FORGE_DB="), "{args}");
+    // Codex runs with approvals "never", so Forge's own tools are pre-approved.
+    assert!(
+        args.contains(r#"mcp_servers.forge.default_tools_approval_mode="approve""#),
+        "{args}"
+    );
+    let start = env.file("stdin.log");
+    assert!(start.contains("To do list"), "{start}");
+}
+
+#[test]
+fn without_the_todo_server_nothing_is_added() {
+    let env = Env::new("replay", "simple_read.jsonl");
+    env.send("hi");
+    env.sink.wait_for("turn end", |e| turns(e) == 1);
+    let args = env.file("args.log");
+    assert!(!args.contains("--mcp-config"), "{args}");
+    assert!(!args.contains("To do list"), "{args}");
+}

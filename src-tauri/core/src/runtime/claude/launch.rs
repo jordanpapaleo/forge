@@ -37,8 +37,12 @@ pub struct LaunchSpec {
     pub plugin_dirs: Vec<PathBuf>,
     /// Extra instructions (~/.agents/AGENTS.md when CLAUDE.md doesn't import it).
     pub system_prompt_file: Option<PathBuf>,
-    /// Extra standing instructions (the workspace's project notes).
+    /// Extra standing instructions (To do list, project notes).
     pub append_system_prompt: Option<String>,
+    /// `--mcp-config` JSON (Forge's own tool server).
+    pub mcp_config: Option<String>,
+    /// Tools allowed without asking (`--allowedTools`).
+    pub allowed_tools: Vec<String>,
 }
 
 pub const NOT_INSTALLED: &str =
@@ -90,6 +94,13 @@ pub fn claude_args(spec: &LaunchSpec) -> Vec<String> {
             "--append-system-prompt-file".into(),
             file.to_string_lossy().into_owned(),
         ]);
+    }
+    if let Some(config) = &spec.mcp_config {
+        args.extend(["--mcp-config".into(), config.clone()]);
+    }
+    if !spec.allowed_tools.is_empty() {
+        args.push("--allowedTools".into());
+        args.extend(spec.allowed_tools.iter().cloned());
     }
     if let Some(text) = &spec.append_system_prompt {
         args.extend(["--append-system-prompt".into(), text.clone()]);
@@ -152,6 +163,8 @@ mod tests {
             plugin_dirs: vec![],
             system_prompt_file: None,
             append_system_prompt: None,
+            mcp_config: None,
+            allowed_tools: Vec::new(),
         }
     }
 

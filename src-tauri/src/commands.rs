@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use forge_core::connections::{self, Connection, ConnectionCheck, ConnectionDraft, ConnectionView};
 use forge_core::events::Attachment;
-use forge_core::store::{Chat, NewFolder, NewWorkspace, StoredEvent};
+use forge_core::store::{Chat, NewFolder, NewTodo, NewWorkspace, StoredEvent, Todo, TodoStatus};
 use forge_core::supervisor::SendOptions;
 use forge_core::views::WorkspaceView;
 use forge_core::{attachments, family_theme};
@@ -235,6 +235,43 @@ pub fn chat_set_runtime(
 #[tauri::command(async)]
 pub fn codex_status() -> forge_core::runtime::codex::status::CodexStatus {
     forge_core::runtime::codex::status::check(&forge_core::env::login_path())
+}
+
+/// A workspace's To do items: open ones, or all with `include_closed`.
+#[tauri::command(async)]
+pub fn todos_list(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    include_closed: bool,
+) -> CmdResult<Vec<Todo>> {
+    state
+        .store
+        .list_todos(&workspace_id, include_closed)
+        .map_err(err)
+}
+
+/// Adds a To do item by hand (no source chat).
+#[tauri::command(async)]
+pub fn todo_add(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    item: NewTodo,
+) -> CmdResult<Todo> {
+    state.store.add_todo(&workspace_id, None, item).map_err(err)
+}
+
+/// Resolves, dismisses or reopens a To do item.
+#[tauri::command(async)]
+pub fn todo_set_status(
+    state: State<'_, AppState>,
+    id: String,
+    status: TodoStatus,
+    note: Option<String>,
+) -> CmdResult<Todo> {
+    state
+        .store
+        .set_todo_status(&id, status, note.as_deref())
+        .map_err(err)
 }
 
 /// A folder picked as a workspace's project notes: does it exist, and is it

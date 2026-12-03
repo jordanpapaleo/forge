@@ -5,6 +5,7 @@
 
 mod chats;
 mod events;
+mod todos;
 mod workspaces;
 
 use std::path::Path;
@@ -14,6 +15,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 pub use chats::{Chat, ChatStatus};
 pub use events::StoredEvent;
+pub use todos::{NewTodo, Todo, TodoKind, TodoStatus};
 pub use workspaces::{Folder, NewFolder, NewWorkspace, ProjectNotes, Workspace};
 
 const MIGRATIONS: &[&str] = &[
@@ -22,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/003_git_github.sql"),
     include_str!("../../migrations/004_chat_connection.sql"),
     include_str!("../../migrations/005_project_notes.sql"),
+    include_str!("../../migrations/006_todos.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

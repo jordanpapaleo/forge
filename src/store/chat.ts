@@ -81,6 +81,11 @@ function refreshWorkspaceOf(chatId: string) {
   }
 }
 
+/** Steps that use Forge's own tools (the To do list), by step id. */
+const forgeToolSteps = new Set<string>();
+const isForgeTool = (toolName: string, target: string) =>
+  toolName.startsWith("mcp__forge__") || target.startsWith("forge.");
+
 export const useChatStore = create<ChatStore>((set, get) => ({
   chats: {},
   open: async (chatId) => {
@@ -95,7 +100,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set({ chats: { ...get().chats, [chatId]: state } });
   },
   receive: (chatId, stored) => {
-    if (stored.event.type === "turnFinished") refreshWorkspaceOf(chatId);
+    const e = stored.event;
+    if (e.type === "turnFinished") refreshWorkspaceOf(chatId);
+    // An agent changed the To do list: show it now, not at the turn's end.
+    if (e.type === "stepStarted" && isForgeTool(e.toolName, e.target)) forgeToolSteps.add(e.stepId);
+    if (e.type === "stepFinished" && forgeToolSteps.delete(e.stepId)) refreshWorkspaceOf(chatId);
     const current = get().chats[chatId] ?? { ...EMPTY_STATE };
     const next = current.loaded
       ? apply(current, stored)

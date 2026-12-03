@@ -14,14 +14,14 @@ beforeEach(() => {
   useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
 });
 
-it("has the six tabs in order", () => {
+it("has the seven tabs in order", () => {
   render(<RightPanel />);
   const bar = screen.getByRole("tablist", { name: "Side panel tabs" });
   expect(
     within(bar)
       .getAllByRole("tab")
       .map((t) => t.textContent),
-  ).toEqual(["Terminal", "Files", "Browser", "Usage", "Changes", "PR"]);
+  ).toEqual(["To do", "Terminal", "Files", "Browser", "Usage", "Changes", "PR"]);
 });
 
 it("selecting a tab is remembered for the current workspace", async () => {
@@ -81,4 +81,44 @@ it("switching workspaces clears the Files preview (no cross-workspace leakage)",
   expect(await screen.findByText("secret from w1")).toBeInTheDocument();
   act(() => useUIStore.getState().navigate({ view: "workspace", workspaceId: "w2" }));
   expect(screen.queryByText("secret from w1")).not.toBeInTheDocument();
+});
+
+it("the To do tab counts open items", async () => {
+  const { handle } = await import("../../test/backend");
+  const { useUIStore } = await import("../../store/ui");
+  handle("todos_list", () => [
+    {
+      id: "t1",
+      workspaceId: "w1",
+      chatId: null,
+      kind: "task",
+      title: "A",
+      detail: "",
+      file: null,
+      line: null,
+      severity: null,
+      status: "open",
+      note: null,
+      createdAt: "",
+      updatedAt: "",
+    },
+    {
+      id: "t2",
+      workspaceId: "w1",
+      chatId: null,
+      kind: "task",
+      title: "B",
+      detail: "",
+      file: null,
+      line: null,
+      severity: null,
+      status: "open",
+      note: null,
+      createdAt: "",
+      updatedAt: "",
+    },
+  ]);
+  useUIStore.getState().navigate({ view: "workspace", workspaceId: "w1" });
+  render(<RightPanel />);
+  expect(await screen.findByRole("tab", { name: "To do, 2 open" })).toBeInTheDocument();
 });

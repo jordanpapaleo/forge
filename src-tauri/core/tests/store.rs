@@ -207,7 +207,7 @@ fn reopen_db_keeps_data_and_user_version_matches_migrations() {
     }
     let store = Store::open(&db).unwrap();
     assert_eq!(store.list_workspaces().unwrap().len(), 1);
-    assert_eq!(store.schema_version().unwrap(), 5);
+    assert_eq!(store.schema_version().unwrap(), 6);
 }
 
 #[test]

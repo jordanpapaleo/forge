@@ -126,3 +126,62 @@ it("a finished turn refreshes its workspace's panel queries", async () => {
   });
   expect(spy).toHaveBeenCalledWith("w1");
 });
+
+it("a finished forge to-do tool step refreshes its workspace at once", async () => {
+  const { onRefresh } = await import("../lib/scoped-query");
+  const { useWorkspacesStore } = await import("./workspaces");
+  const { chat } = await import("../test/fixtures");
+  useWorkspacesStore.setState({ chatsByWorkspace: { w1: [chat({ id: "c1" })] } });
+  const seen: string[] = [];
+  const off = onRefresh((id) => seen.push(id));
+  const at = "";
+  const receive = useChatStore.getState().receive;
+  receive("c1", {
+    seq: 1,
+    at,
+    event: { type: "userMessage", text: "go", queued: false, attachments: [] },
+  });
+  receive("c1", {
+    seq: 2,
+    at,
+    event: { type: "stepStarted", stepId: "s1", kind: "Tool", target: "", toolName: "Bash" },
+  });
+  receive("c1", {
+    seq: 3,
+    at,
+    event: {
+      type: "stepFinished",
+      stepId: "s1",
+      status: "Done",
+      linesAdded: 0,
+      linesRemoved: 0,
+      outputExcerpt: "",
+    },
+  });
+  expect(seen).toEqual([]);
+  receive("c1", {
+    seq: 4,
+    at,
+    event: {
+      type: "stepStarted",
+      stepId: "s2",
+      kind: "Tool",
+      target: "",
+      toolName: "mcp__forge__add_todo",
+    },
+  });
+  receive("c1", {
+    seq: 5,
+    at,
+    event: {
+      type: "stepFinished",
+      stepId: "s2",
+      status: "Done",
+      linesAdded: 0,
+      linesRemoved: 0,
+      outputExcerpt: "",
+    },
+  });
+  expect(seen).toEqual(["w1"]);
+  off();
+});

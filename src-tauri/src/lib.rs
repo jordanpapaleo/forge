@@ -7,6 +7,41 @@ mod update_check;
 use tauri::menu::{Menu, MenuItem};
 use tauri::{Emitter, Manager, RunEvent};
 
+/// Serves Forge's To do tools on stdin/stdout for one workspace (see
+/// `forge_core::mcp`). Returns the process exit code.
+pub fn run_todo_server() -> i32 {
+    use forge_core::mcp;
+    let (Ok(db), Ok(workspace_id)) = (
+        std::env::var(mcp::ENV_DB),
+        std::env::var(mcp::ENV_WORKSPACE),
+    ) else {
+        eprintln!(
+            "forge: {} and {} must be set",
+            mcp::ENV_DB,
+            mcp::ENV_WORKSPACE
+        );
+        return 2;
+    };
+    let store = match forge_core::store::Store::open(std::path::Path::new(&db)) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("forge: can't open {db}: {e}");
+            return 1;
+        }
+    };
+    let scope = mcp::Scope {
+        workspace_id,
+        chat_id: std::env::var(mcp::ENV_CHAT).ok().filter(|c| !c.is_empty()),
+    };
+    mcp::serve(
+        &store,
+        &scope,
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    );
+    0
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -49,6 +84,9 @@ pub fn run() {
             commands::claude_status,
             commands::codex_status,
             commands::notes_inspect,
+            commands::todos_list,
+            commands::todo_add,
+            commands::todo_set_status,
             commands::connections_list,
             commands::connection_test,
             commands::connection_save,

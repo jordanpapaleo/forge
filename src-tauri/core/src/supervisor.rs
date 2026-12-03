@@ -168,6 +168,8 @@ struct Inner {
     agents_config: Option<(PathBuf, PathBuf, PathBuf)>,
     /// Connection keys (the Keychain in the app).
     secrets: Arc<dyn Secrets>,
+    /// (Forge binary, database) for the To do tool server (`mcp.rs`).
+    todo_server: Option<(PathBuf, PathBuf)>,
 }
 
 pub struct Supervisor {
@@ -188,6 +190,7 @@ impl Supervisor {
                 procs: Mutex::new(HashMap::new()),
                 agents_config: None,
                 secrets: Arc::new(MemorySecrets::default()),
+                todo_server: None,
             }),
         }
     }
@@ -233,6 +236,12 @@ impl Supervisor {
     /// Where connection keys come from (the Keychain in the app).
     pub fn with_secrets(mut self, secrets: Arc<dyn Secrets>) -> Self {
         self.inner_mut().secrets = secrets;
+        self
+    }
+
+    /// Give every chat Forge's To do tool server: `exe --mcp-todos` on `db`.
+    pub fn with_todo_server(mut self, exe: PathBuf, db: PathBuf) -> Self {
+        self.inner_mut().todo_server = Some((exe, db));
         self
     }
 
@@ -460,6 +469,26 @@ impl Supervisor {
                 let extra = !workspace.folders.iter().any(|f| f.path == n.path);
                 (extra.then(|| n.path.clone()), crate::notes::instruction(n))
             });
+        // Forge's To do tool server for this chat: (command, args, env).
+        let todo_server = inner.todo_server.as_ref().map(|(exe, db)| {
+            (
+                exe.display().to_string(),
+                vec![crate::mcp::ARG.to_string()],
+                vec![
+                    (crate::mcp::ENV_DB.to_string(), db.display().to_string()),
+                    (crate::mcp::ENV_WORKSPACE.to_string(), workspace.id.clone()),
+                    (crate::mcp::ENV_CHAT.to_string(), chat.id.clone()),
+                ],
+            )
+        });
+        // Every chat's standing instructions beyond AGENTS.md.
+        let standing: Vec<&str> = todo_server
+            .as_ref()
+            .map(|_| crate::mcp::INSTRUCTION)
+            .into_iter()
+            .chain(notes.as_ref().map(|(_, text)| text.as_str()))
+            .collect();
+        let standing = (!standing.is_empty()).then(|| standing.join("\n\n"));
         // The workspace's default model is resolved by the UI into `opts`.
         let model = opts.model.clone();
         let connection = match &opts.connection {
@@ -502,6 +531,27 @@ impl Supervisor {
                 if let Some((c, _)) = &connection {
                     cmd.args(connections::codex_args(c, model.as_deref()));
                 }
+                if let Some((command, args, env)) = &todo_server {
+                    let toml = |v: &str| serde_json::Value::from(v).to_string();
+                    let name = crate::mcp::SERVER_NAME;
+                    let args = args.iter().map(|a| toml(a)).collect::<Vec<_>>().join(", ");
+                    let env = env
+                        .iter()
+                        .map(|(k, v)| format!("{k}={}", toml(v)))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    cmd.args([
+                        "-c".to_string(),
+                        format!("mcp_servers.{name}.command={}", toml(command)),
+                        "-c".into(),
+                        format!("mcp_servers.{name}.args=[{args}]"),
+                        "-c".into(),
+                        format!("mcp_servers.{name}.env={{{env}}}"),
+                        // Codex runs with approvals "never": pre-approve Forge's tools.
+                        "-c".into(),
+                        format!("mcp_servers.{name}.default_tools_approval_mode=\"approve\""),
+                    ]);
+                }
                 cmd.arg("app-server");
                 let folders: Vec<(PathBuf, bool)> = workspace
                     .folders
@@ -519,8 +569,10 @@ impl Supervisor {
                     opts.mode,
                     agents_md,
                 );
-                if let Some((path, text)) = &notes {
+                if let Some((path, _)) = &notes {
                     start.writable_roots.extend(path.clone());
+                }
+                if let Some(text) = &standing {
                     start.developer_instructions =
                         Some(match start.developer_instructions.take() {
                             Some(d) => format!("{d}\n\n{text}"),
@@ -557,7 +609,21 @@ impl Supervisor {
                     mode: opts.mode,
                     plugin_dirs: Vec::new(),
                     system_prompt_file: None,
-                    append_system_prompt: notes.as_ref().map(|(_, text)| text.clone()),
+                    append_system_prompt: standing.clone(),
+                    mcp_config: todo_server.as_ref().map(|(command, args, env)| {
+                        let env: serde_json::Map<String, serde_json::Value> = env
+                            .iter()
+                            .map(|(k, v)| (k.clone(), serde_json::Value::from(v.clone())))
+                            .collect();
+                        serde_json::json!({"mcpServers": {crate::mcp::SERVER_NAME: {
+                            "command": command, "args": args, "env": env
+                        }}})
+                        .to_string()
+                    }),
+                    allowed_tools: todo_server
+                        .as_ref()
+                        .map(|_| vec![format!("mcp__{}", crate::mcp::SERVER_NAME)])
+                        .unwrap_or_default(),
                 };
                 if let Some((Some(path), _)) = &notes {
                     spec.extra_dirs.push(path.clone());

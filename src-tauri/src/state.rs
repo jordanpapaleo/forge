@@ -88,6 +88,11 @@ impl AppState {
             Arc::new(forge_core::secrets::KeychainSecrets);
         let supervisor = Supervisor::new(store.clone(), Arc::new(TauriSink(app.clone())))
             .with_secrets(secrets.clone())
+            // Each chat's agent can start this binary as Forge's To do tool server.
+            .with_todo_server(
+                std::env::current_exe().map_err(|e| e.to_string())?,
+                data_dir.join("forge.db"),
+            )
             // Every chat loads the user's ~/.agents config (no link.sh needed).
             .with_agents_config(
                 home.join(".agents"),
