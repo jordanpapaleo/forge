@@ -165,24 +165,7 @@ describe("editing an existing workspace", () => {
 });
 
 describe("dev server command", () => {
-  it("is sent trimmed, and empty means none", async () => {
-    createWorkspace.mockResolvedValue({ id: "w1" });
-    useUIStore.getState().reset();
-    useUIStore.getState().setNewWorkspaceOpen(true);
-    useWorkspacesStore.setState({ createWorkspace });
-    render(<NewWorkspaceDialog />);
-    await userEvent.type(screen.getByLabelText("Name"), "RFL");
-    await addFolders(["/code/app"]);
-    const field = screen.getByLabelText("Dev server command");
-    expect(field).toHaveAttribute("placeholder", "pnpm dev");
-    await userEvent.type(field, "  pnpm dev  ");
-    await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(createWorkspace).toHaveBeenCalledWith(
-      expect.objectContaining({ devCommand: "pnpm dev" }),
-    );
-  });
-
-  it("edit mode prefills and saves it", async () => {
+  it("has no field, and editing keeps the saved value", async () => {
     const { workspace } = await import("../../test/fixtures");
     const updateWorkspace = vi.fn().mockResolvedValue(undefined);
     useUIStore.getState().reset();
@@ -192,13 +175,11 @@ describe("dev server command", () => {
       updateWorkspace,
     });
     render(<NewWorkspaceDialog />);
-    const field = screen.getByLabelText("Dev server command");
-    expect(field).toHaveValue("npm run dev");
-    await userEvent.clear(field);
+    expect(screen.queryByLabelText("Dev server command")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateWorkspace).toHaveBeenCalledWith(
       "w1",
-      expect.objectContaining({ devCommand: null }),
+      expect.objectContaining({ devCommand: "npm run dev" }),
     );
   });
 });

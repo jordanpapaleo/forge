@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 import { chatStore } from "../../store/chats";
-import { forgeDocks } from "../../store/dock";
+import { dockFor, forgeDocks } from "../../store/dock";
 import { usePanelStore } from "../../store/panel";
 import { useSettingsStore } from "../../store/settings";
 import { useUIStore } from "../../store/ui";
@@ -89,7 +89,7 @@ it("the context meter opens the Usage tool", async () => {
   expect(usePanelStore.getState().byWorkspace.w1).toMatchObject({ tab: "usage", open: true });
 });
 
-it("Open on a command the agent ran shows the Agent tool", async () => {
+it("Open on a command the agent ran opens a new Terminal tab running it", async () => {
   await show(chat(), [
     userMsg("go", 1),
     stored(2, {
@@ -110,7 +110,14 @@ it("Open on a command the agent ran shows the Agent tool", async () => {
     turnDone(4),
   ]);
   await userEvent.click(screen.getByRole("button", { name: "Open npm test in Terminal" }));
-  expect(usePanelStore.getState().byWorkspace.w1).toMatchObject({ tab: "agent", open: true });
+  expect(usePanelStore.getState().byWorkspace.w1).toMatchObject({ open: true });
+  const tabs = Object.values(dockFor("w1").getState().groups).flatMap((g) => g.tabs);
+  expect(tabs).toContainEqual(
+    expect.objectContaining({
+      tool: "terminal",
+      data: expect.objectContaining({ command: "npm test" }),
+    }),
+  );
 });
 
 it("signed out of ChatGPT, the model picker's sign-in opens Settings › Models", async () => {

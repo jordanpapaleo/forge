@@ -2,24 +2,26 @@
 // (W6). Each workspace keeps its own dock (tabs, groups, splits), width and
 // open state.
 import { Dock, type DockTab, type ToolDefinition, toolsFor } from "@jordanpapaleo/voltron-ui";
-import { chatTool } from "@jordanpapaleo/voltron-ui/chat";
+import { chatTool, usageTool } from "@jordanpapaleo/voltron-ui/chat";
+import { changesTool, filesTool, prTool } from "@jordanpapaleo/voltron-ui/code";
 import { terminalTool } from "@jordanpapaleo/voltron-ui/terminal";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useChatTouchedPaths } from "../../hooks/useChatTouchedPaths";
 import { api } from "../../lib/api";
-import { useScopedQuery } from "../../lib/scoped-query";
-import { forgeTerminalBackend } from "../../lib/terminal";
-import { chatBackend, chatStore } from "../../store/chats";
+import { sendOptionsFor } from "../../lib/choose";
+import { codeScope, forgeCodeBackend } from "../../lib/code-backend";
+import { startReview } from "../../lib/review";
+import { emitRefresh, onRefresh, useScopedQuery } from "../../lib/scoped-query";
+import { forgeTerminalBackend, openTerminalTab } from "../../lib/terminal";
+import { chatBackend, chatStore, findChat, prOf, setChatPr } from "../../store/chats";
 import { dockFor, FORGE_TOOL_CONFIG, FORGE_TOOLS } from "../../store/dock";
-import { useCurrentPanel } from "../../store/panel";
-import { reportError } from "../../store/toast";
+import { openPanel, useCurrentPanel } from "../../store/panel";
+import { reportError, useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { AgentTab } from "../panel/AgentTab";
-import { ChangesTab } from "../panel/ChangesTab";
-import { FilesTab } from "../panel/FilesTab";
-import { PrTab } from "../panel/PrTab";
 import { TodoTab } from "../panel/TodoTab";
-import { UsageTab } from "../panel/UsageTab";
+
+const showInfo = (message: string) => useToastStore.getState().showToast(message, "info");
 
 /** "workspace · chat title" for the tab bar tooltip (W6.8). */
 function useScopeLabel(): string {
@@ -48,38 +50,31 @@ export function RightPanel() {
   const todos = useScopedQuery("todos", workspaceId, (id) => api.todosList(id, false));
   const openTodos = todos.data?.length ?? 0;
   const workspace = useWorkspacesStore((s) => s.workspaces.find((w) => w.id === workspaceId));
-  const devCommand = workspace?.devCommand ?? null;
   const changedCount = (changes.data ?? []).reduce((n, f) => n + f.changes.files.length, 0);
   const { workspaceKey } = useCurrentPanel();
-  const scope = useScopeLabel();
+  const scopeLabel = useScopeLabel();
   const label = (id: string) => FORGE_TOOLS.find((t) => t.id === id)?.label ?? id;
   const cwd = workspace?.folders[0]?.path;
-  // Voltron's shared Terminal (a shell per tab), a Dev server terminal and Forge's Agent tool.
+  const scope = useMemo(() => codeScope(workspace), [workspace]);
+  const touchedPaths = useChatTouchedPaths(chatId);
+  const chats = useWorkspacesStore((s) =>
+    workspaceId ? s.chatsByWorkspace[workspaceId] : undefined,
+  );
+  // Bumped when this workspace is refreshed (files changed, a turn finished, a
+  // commit): Files, Changes and PR reload.
+  const [refreshKey, setRefreshKey] = useState(0);
+  useEffect(
+    () =>
+      onRefresh((id) => {
+        if (id === workspaceId) setRefreshKey((k) => k + 1);
+      }),
+    [workspaceId],
+  );
+  const changesBadge = changedCount > 0 ? `+${changedCount}` : undefined;
+
+  // Voltron's shared Terminal (a shell per tab) and Chat.
   const sharedTools = useMemo<ToolDefinition[]>(() => {
     const options = { backend: forgeTerminalBackend, scope: workspaceKey, cwd };
-    const dev: ToolDefinition = devCommand
-      ? terminalTool({
-          ...options,
-          id: "dev",
-          label: "Dev server",
-          command: devCommand,
-          multiple: false,
-        })
-      : {
-          id: "dev",
-          label: "Dev server",
-          disabled: "No dev command",
-          render: () => <Dock.Tab title="Dev server">{null}</Dock.Tab>,
-        };
-    const agent: ToolDefinition = {
-      id: "agent",
-      label: "Agent",
-      render: () => (
-        <Dock.Tab title="Agent">
-          <AgentTab />
-        </Dock.Tab>
-      ),
-    };
     // Voltron's Chat tool: each tab is one chat in this workspace.
     // Offered once a workspace is open (its chats need a primary folder).
     const chat = workspaceId
@@ -94,67 +89,105 @@ export function RightPanel() {
           }),
         ]
       : [];
-    return [...chat, terminalTool(options), dev, agent];
-  }, [workspaceKey, workspaceId, cwd, devCommand]);
-  const tools = toolsFor("right", [...FORGE_TOOLS, ...sharedTools], FORGE_TOOL_CONFIG);
+    return [...chat, terminalTool(options)];
+  }, [workspaceKey, workspaceId, cwd]);
 
-  const content = (tab: DockTab) => {
-    switch (tab.tool) {
-      case "todo":
-        return workspaceId ? (
-          <TodoTab
-            key={workspaceId}
-            workspaceId={workspaceId}
-            chatId={chatId}
-            open={todos.data}
-            reload={todos.reload}
-          />
-        ) : null;
-      case "changes":
-        return (
-          <ChangesTab
-            key={workspaceId ?? "none"}
-            folders={changes.data}
-            requireSigned={workspace?.requireSigned ?? false}
-          />
-        );
-      case "pr":
-        return workspace ? <PrTab key={workspace.id} workspace={workspace} /> : null;
-      case "usage":
-        return chatId ? (
-          <UsageTab chatId={chatId} />
-        ) : (
-          <p className="p-4 text-[12px] text-muted">Open a chat to see its usage.</p>
-        );
-      case "files":
-        return workspace ? (
-          <FilesTab key={workspace.id} workspace={workspace} changes={changes.data} />
-        ) : null;
-      default:
-        return null;
-    }
-  };
+  // Voltron's Files, Changes, PR and Usage, on Forge's git/gh/files commands.
+  const codeTools = useMemo<ToolDefinition[]>(() => {
+    const base = { backend: forgeCodeBackend, scope, onError: reportError, refreshKey };
+    const refresh = (options?: { force?: boolean }) => {
+      if (workspaceId) emitRefresh(workspaceId, options);
+    };
+    return [
+      filesTool({ ...base, touchedPaths }),
+      usageTool({
+        backend: chatBackend(),
+        store: chatStore(),
+        chatId,
+        onError: reportError,
+        // Compact keeps the workspace's model override and the default model.
+        sendOptions: (id) => sendOptionsFor(id, "agent"),
+      }),
+      changesTool({
+        ...base,
+        touchedPaths,
+        requireSigned: workspace?.requireSigned ?? false,
+        badge: changesBadge,
+        onInfo: showInfo,
+        onChanged: () => refresh(),
+        onReview: (folderId, runtime) => {
+          if (!workspaceId) return;
+          startReview({ workspaceId, fromChatId: chatId ?? undefined, folderId, runtime });
+        },
+      }),
+      prTool({
+        ...base,
+        chatId,
+        appName: "Forge",
+        onInfo: showInfo,
+        sendToAgent: (id, text) => chatStore().send(id, text, [], sendOptionsFor(id, "agent")),
+        openTerminal: (session) => {
+          if (workspaceId)
+            openTerminalTab(workspaceId, { sessionId: session.id, title: session.title });
+        },
+        // Rust linked the PR to the chat; show it here too.
+        onPrLinked: (id, pr) => {
+          const c = findChat(id);
+          if (!c) return;
+          chatStore().upsertChat({
+            ...c,
+            extra: { ...(c.extra ?? {}), prNumber: pr.number, prUrl: pr.url, prState: pr.state },
+          });
+        },
+        // Keep the linked chat's PR badge in step with the PR's real state.
+        onPrLoaded: (pr) => {
+          const chat = chats?.find((c) => prOf(c)?.number === pr.number);
+          if (!chat || prOf(chat)?.state === pr.state) return;
+          setChatPr(chat, { number: pr.number, url: pr.url, state: pr.state }).catch(() => {});
+        },
+        chatForPr: (number) => {
+          const c = chats?.find((chat) => prOf(chat)?.number === number);
+          return c && { id: c.id, title: c.title };
+        },
+        onOpenChat: (id) => {
+          if (workspaceId)
+            useUIStore.getState().navigate({ view: "chat", workspaceId, chatId: id });
+        },
+        onOpenChanges: () => openPanel("changes"),
+        onChanged: refresh,
+      }),
+    ];
+  }, [scope, workspace, workspaceId, chatId, chats, touchedPaths, refreshKey, changesBadge]);
+
+  const tools = toolsFor(
+    "right",
+    [...FORGE_TOOLS, ...sharedTools, ...codeTools],
+    FORGE_TOOL_CONFIG,
+  );
+
+  const content = (tab: DockTab) =>
+    tab.tool === "todo" && workspaceId ? (
+      <TodoTab
+        key={workspaceId}
+        workspaceId={workspaceId}
+        chatId={chatId}
+        open={todos.data}
+        reload={todos.reload}
+      />
+    ) : null;
 
   return (
-    <aside aria-label="Side panel" title={scope} className="flex h-full min-w-0 flex-col p-1">
+    <aside aria-label="Side panel" title={scopeLabel} className="flex h-full min-w-0 flex-col p-1">
       <Dock key={workspaceKey} dock={dockFor(workspaceKey)} tools={tools}>
         {(tab) => (
           <Dock.Tab
             title={label(tab.tool)}
             label={tab.tool === "todo" && openTodos > 0 ? `To do, ${openTodos} open` : undefined}
-            badge={
-              tab.tool === "todo" && openTodos > 0
-                ? openTodos
-                : tab.tool === "changes" && changedCount > 0
-                  ? `+${changedCount}`
-                  : undefined
-            }
+            badge={tab.tool === "todo" && openTodos > 0 ? openTodos : undefined}
           >
             {content(tab) ?? (
               <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted">
-                {tab.tool === "browser"
-                  ? "Browser arrives with the side-panel plan."
-                  : `Pick a workspace to use ${label(tab.tool)}.`}
+                Pick a workspace to use {label(tab.tool)}.
               </div>
             )}
           </Dock.Tab>

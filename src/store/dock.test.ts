@@ -1,3 +1,4 @@
+import { emptyDock, openTab } from "@jordanpapaleo/voltron-ui";
 import { activeTool, dockFor, FORGE_TOOL_CONFIG, FORGE_TOOLS, forgeDocks } from "./dock";
 import { openPanel, usePanelStore } from "./panel";
 import { useUIStore } from "./ui";
@@ -9,28 +10,31 @@ beforeEach(() => {
   usePanelStore.setState({ byWorkspace: {} });
 });
 
-it("Forge's own tools are single-instance; the right panel also allows Voltron's Chat, Terminal, Dev server and Agent", () => {
-  expect(FORGE_TOOLS.map((t) => t.label)).toEqual([
-    "To do",
-    "Files",
-    "Browser",
-    "Usage",
-    "Changes",
-    "PR",
-  ]);
+it("To do is Forge's own tool; the right panel also allows Voltron's Chat, Terminal, Files, Usage, Changes and PR", () => {
+  expect(FORGE_TOOLS.map((t) => t.label)).toEqual(["To do"]);
   expect(FORGE_TOOLS.every((t) => !t.multiple)).toBe(true);
   expect(FORGE_TOOL_CONFIG.right).toEqual([
     "chat",
     "todo",
     "terminal",
-    "dev",
-    "agent",
     "files",
-    "browser",
     "usage",
     "changes",
     "pr",
   ]);
+});
+
+it("a saved dock with agent, browser and dev tabs loads with only its other tabs", () => {
+  const tab = (tool: string) => ({ id: `${tool}-1`, tool });
+  const saved = ["files", "agent", "browser", "dev", "terminal"].reduce(
+    (d, tool) => openTab(d, tab(tool)),
+    emptyDock("main"),
+  );
+  localStorage.setItem("forge.dock.w9", JSON.stringify(saved));
+  const dock = dockFor("w9");
+  const tools = Object.values(dock.getState().groups).flatMap((g) => g.tabs.map((t) => t.tool));
+  expect(tools).toEqual(["files", "terminal"]);
+  expect(["agent", "browser", "dev"]).not.toContain(activeTool(dock));
 });
 
 it("a workspace's dock starts with the tab it had open before", () => {

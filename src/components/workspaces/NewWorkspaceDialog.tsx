@@ -27,7 +27,6 @@ export function NewWorkspaceDialog() {
   const [folders, setFolders] = useState<DraftFolder[]>(
     editing?.folders.map((f) => ({ path: f.path, readOnly: f.readOnly })) ?? [],
   );
-  const [devCommand, setDevCommand] = useState(editing?.devCommand ?? "");
   const [requireSigned, setRequireSigned] = useState(editing?.requireSigned ?? false);
   const [modelOverride, setModelOverride] = useState(editing?.modelOverride ?? "");
   const [notesPath, setNotesPath] = useState<string | null>(editing?.notes?.path ?? null);
@@ -76,7 +75,7 @@ export function NewWorkspaceDialog() {
         name: name.trim(),
         folders: folders.map((f) => ({ path: f.path, readOnly: f.readOnly })),
         modelOverride: modelOverride || null,
-        devCommand: devCommand.trim() || null,
+        devCommand: editing?.devCommand ?? null,
         requireSigned,
         notes: notesPath ? { path: notesPath, helm: notesHelm } : null,
       };
@@ -215,20 +214,6 @@ export function NewWorkspaceDialog() {
             Optional. A folder of notes for this project: a Helm project or any folder. Chats can
             read it and update it as you work.
           </p>
-        </div>
-        <div className="flex flex-col gap-1 text-sm">
-          <label className="flex flex-col gap-1">
-            <span className="font-medium">Dev server command</span>
-            <input
-              className="input input-sm w-full font-mono"
-              value={devCommand}
-              placeholder="pnpm dev"
-              onChange={(e) => setDevCommand(e.target.value)}
-            />
-          </label>
-          <span className="text-[12px] text-muted">
-            Runs in the primary folder from the Terminal tab's "Start dev server".
-          </span>
         </div>
         <div className="flex flex-col gap-1 text-sm">
           <div className="flex items-center gap-2">

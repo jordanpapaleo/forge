@@ -1,6 +1,6 @@
 // The open chat in the main area: Voltron's shared ChatView, with Forge's
 // pieces given through its slots — the PR pill and bar, the Usage / VS Code /
-// Review / PR menu items, "Open" on a command (the Agent tool), the branch,
+// Review / PR menu items, "Open" on a command (a Terminal tab), the branch,
 // the model defaults and Forge's composer hint.
 
 import type { ContextMenuItem } from "@jordanpapaleo/voltron-ui";
@@ -8,6 +8,7 @@ import { type Chat, ChatView, type Step, useModelOptions } from "@jordanpapaleo/
 import { api } from "../../lib/api";
 import { otherRuntime, reviewLabel, startReview } from "../../lib/review";
 import { useScopedQuery } from "../../lib/scoped-query";
+import { openTerminalTab } from "../../lib/terminal";
 import { chatBackend, chatStore, prOf, useChatRecord } from "../../store/chats";
 import { openPanel } from "../../store/panel";
 import { useSettingsStore } from "../../store/settings";
@@ -74,19 +75,21 @@ function PrBar({ chat }: { chat: Chat | undefined }) {
   );
 }
 
-/** "Open" on a command the agent ran: shows it in the Agent tool. */
-function turnActions(step: Step) {
-  if (step.kind !== "Terminal") return null;
-  return (
-    <button
-      type="button"
-      aria-label={`Open ${step.target} in Terminal`}
-      className="text-[11px] text-primary hover:underline"
-      onClick={() => openPanel("agent")}
-    >
-      Open
-    </button>
-  );
+/** "Open" on a command the agent ran: runs it in a new Terminal tab. */
+function turnActions(workspaceId: string | null) {
+  return (step: Step) => {
+    if (!workspaceId || step.kind !== "Terminal") return null;
+    return (
+      <button
+        type="button"
+        aria-label={`Open ${step.target} in Terminal`}
+        className="text-[11px] text-primary hover:underline"
+        onClick={() => openTerminalTab(workspaceId, { title: step.target, command: step.target })}
+      >
+        Open
+      </button>
+    );
+  };
 }
 
 function menuItems(chat: Chat): ContextMenuItem[] {
@@ -159,7 +162,7 @@ export function ForgeChatView({ chatId }: { chatId: string }) {
       placeholder={FORGE_PLACEHOLDER}
       headerActions={<PrPill chat={chat} />}
       menuItems={menuItems}
-      turnActions={turnActions}
+      turnActions={turnActions(workspaceId)}
       beforeComposer={<PrBar chat={chat} />}
       onContextClick={() => openPanel("usage")}
       onDeleted={(id) => {

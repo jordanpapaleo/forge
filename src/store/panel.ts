@@ -13,17 +13,7 @@ export interface PanelState {
   width: number;
 }
 
-const TABS: RightTab[] = [
-  "todo",
-  "changes",
-  "terminal",
-  "dev",
-  "agent",
-  "browser",
-  "pr",
-  "files",
-  "usage",
-];
+const TABS: RightTab[] = ["todo", "changes", "terminal", "pr", "files", "usage"];
 const DEFAULT: PanelState = { tab: "terminal", open: true, width: RIGHT_BOUNDS.initial };
 /** Key used when no workspace is selected. */
 export const NO_WORKSPACE = "_";
