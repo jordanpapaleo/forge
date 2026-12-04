@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { leftDock } from "../../store/dock";
+import { forgeLayout } from "../../store/layout";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { chat, workspace } from "../../test/fixtures";
@@ -40,4 +42,16 @@ it("clicking the tile again closes the flyout", async () => {
   await userEvent.click(tile);
   await userEvent.click(tile);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("Expand reopens the left panel and focuses the Workspaces window", async () => {
+  forgeLayout.setOpen("left", false);
+  useUIStore.setState({ flyoutWorkspaceId: "w1" });
+  const focus = vi.spyOn(leftDock, "focusTool");
+  render(<IconRail />);
+  await userEvent.click(screen.getByRole("button", { name: "Expand left panel" }));
+  expect(forgeLayout.getState().left?.open).toBe(true);
+  expect(focus).toHaveBeenCalledWith("workspaces");
+  expect(useUIStore.getState().flyoutWorkspaceId).toBeNull();
+  focus.mockRestore();
 });

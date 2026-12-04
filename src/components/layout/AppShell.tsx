@@ -1,11 +1,13 @@
 // Workspace frame, composed from Voltron UI: toolbar on top, a resizable left
 // column (or its icon rail when closed), the main area, and the per-workspace
-// right panel. Below 900px both side panels hide.
+// right panel. Side panels close only when the user closes them; a narrow
+// window clamps them instead.
 import {
   AppFrame,
   Main,
   Pane,
   PaneWorkspace,
+  SettingsButton,
   SidePanel,
   usePanelLayout,
 } from "@jordanpapaleo/voltron-ui";
@@ -18,8 +20,6 @@ import { AppToolbar } from "./AppToolbar";
 import { IconRail } from "./IconRail";
 import { LeftColumn } from "./LeftColumn";
 import { RightPanel } from "./RightPanel";
-
-export const NARROW_WIDTH = 900;
 
 /** The main pane's title and context: the chat, or the workspace, or Home. */
 function useMainPaneTitle(): { title: string; context?: string } {
@@ -44,12 +44,17 @@ export function AppShell({
 }) {
   const layout = usePanelLayout(forgeLayout);
   const pane = useMainPaneTitle();
+  const openSettings = useUIStore((s) => s.openSettings);
   const { open: rightOpen, width: rightWidth, workspaceKey } = useCurrentPanel();
   return (
-    <AppFrame collapseBelow={NARROW_WIDTH}>
+    <AppFrame>
       <AppToolbar trailing={toolbarTrailing} />
       <AppFrame.Body>
-        <SidePanel {...layout.panel("left")} collapsed={<IconRail />}>
+        <SidePanel
+          {...layout.panel("left")}
+          collapsed={<IconRail />}
+          footer={<SettingsButton title="Settings (⌘,)" onClick={openSettings} />}
+        >
           <LeftColumn />
         </SidePanel>
         <Main className="p-1">

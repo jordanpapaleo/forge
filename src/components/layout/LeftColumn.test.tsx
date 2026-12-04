@@ -14,7 +14,7 @@ it("empty state shows the brand, actions and only + New workspace", async () => 
   render(<LeftColumn />);
   expect(screen.getByText("Forge")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /New chat/ })).toBeInTheDocument();
-  expect(screen.getByText("Workspaces")).toBeInTheDocument();
+  expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "New workspace" }));
   expect(useUIStore.getState().newWorkspaceOpen).toBe(true);
 });
@@ -82,17 +82,10 @@ it.each([
   expect(badge).toHaveClass("vt-status-dot", `vt-status-${tone}`);
 });
 
-it("the settings gear opens settings", async () => {
+it("the Workspaces window no longer holds the Settings gear", () => {
   render(<LeftColumn />);
-  await userEvent.click(screen.getByRole("button", { name: "Settings" }));
-  expect(useUIStore.getState().settingsOpen).toBe(true);
-});
-
-it("the footer is just the settings gear (account status lives in Settings › Models)", () => {
-  render(<LeftColumn />);
+  expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   expect(screen.queryByText("Claude Code")).not.toBeInTheDocument();
-  expect(screen.queryByText("JP")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
 });
 
 it("a chat with a PR shows its number colored by state", () => {

@@ -1,12 +1,15 @@
-// Open left panel: brand, New chat / Search, the workspace tree, and the footer.
+// Open left panel: a Voltron Dock of windows stacked top to bottom. The locked
+// header (brand, New chat, Search) sits above Workspaces (the workspace tree
+// with its chats). Settings lives in the panel footer (AppShell) and the rail.
 import { Icon } from "@iconify/react";
-import { IconButton, Nav, SettingsButton } from "@jordanpapaleo/voltron-ui";
+import { Dock, IconButton, Nav, toolsFor } from "@jordanpapaleo/voltron-ui";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useState } from "react";
 import type { FolderView } from "../../bindings/FolderView";
 import type { WorkspaceView } from "../../bindings/WorkspaceView";
 import { api } from "../../lib/api";
+import { FORGE_LEFT_TOOLS, FORGE_TOOL_CONFIG, leftDock } from "../../store/dock";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -203,14 +206,12 @@ function WorkspaceNode({ workspace }: { workspace: WorkspaceView }) {
   );
 }
 
-export function LeftColumn() {
-  const workspaces = useWorkspacesStore((s) => s.workspaces);
+/** The locked header window: the app name, New chat and Search. */
+export function LeftHeader() {
   const createChat = useWorkspacesStore((s) => s.createChat);
   const currentWorkspaceId = useCurrentWorkspaceId();
-  const openSettings = useUIStore((s) => s.openSettings);
-  const setNewWorkspaceOpen = useUIStore((s) => s.setNewWorkspaceOpen);
   return (
-    <Nav label="Workspaces">
+    <Nav label="Forge">
       <Nav.Header>
         <Nav.Title icon={<AnvilMark />}>Forge</Nav.Title>
         <Nav.Row
@@ -233,9 +234,19 @@ export function LeftColumn() {
           Search
         </Nav.Row>
       </Nav.Header>
+    </Nav>
+  );
+}
+
+/** The Workspaces window: each workspace with its folders and chats. The window label names it. */
+export function WorkspacesTool() {
+  const workspaces = useWorkspacesStore((s) => s.workspaces);
+  const setNewWorkspaceOpen = useUIStore((s) => s.setNewWorkspaceOpen);
+  return (
+    <Nav label="Workspaces">
       <Nav.Body>
         <Nav.Section
-          title="Workspaces"
+          title=""
           action={
             <IconButton label="New workspace" size="sm" onClick={() => setNewWorkspaceOpen(true)}>
               <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
@@ -247,9 +258,23 @@ export function LeftColumn() {
           ))}
         </Nav.Section>
       </Nav.Body>
-      <Nav.Footer>
-        <SettingsButton title="Settings (⌘,)" onClick={openSettings} />
-      </Nav.Footer>
     </Nav>
+  );
+}
+
+const LEFT_TOOLS = toolsFor("left", FORGE_LEFT_TOOLS, FORGE_TOOL_CONFIG);
+const label = (id: string) => LEFT_TOOLS.find((t) => t.id === id)?.label ?? id;
+
+export function LeftColumn() {
+  return (
+    <div className="flex h-full min-w-0 flex-col p-1">
+      <Dock dock={leftDock} tools={LEFT_TOOLS} compact>
+        {(tab) => (
+          <Dock.Tab title={label(tab.tool)}>
+            {tab.tool === "header" ? <LeftHeader /> : <WorkspacesTool />}
+          </Dock.Tab>
+        )}
+      </Dock>
+    </div>
   );
 }

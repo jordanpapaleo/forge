@@ -1,5 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { leftDock } from "../../store/dock";
 import { forgeLayout } from "../../store/layout";
 import { usePanelStore } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
@@ -18,6 +19,7 @@ beforeEach(() => {
   forgeLayout.setOpen("left", true);
   forgeLayout.resize("left", 264);
   usePanelStore.setState({ byWorkspace: {} });
+  leftDock.openTool({ id: "workspaces" });
 });
 
 it("shows both side panels on a wide window", () => {
@@ -27,12 +29,14 @@ it("shows both side panels on a wide window", () => {
   expect(screen.getByRole("complementary", { name: "Side panel" })).toBeInTheDocument();
 });
 
-it("hides both side panels below 900px", () => {
+it("a narrow window never collapses either side panel by itself", () => {
   setWidth(1440);
   render(<AppShell>main</AppShell>);
-  act(() => setWidth(899));
-  expect(screen.queryByRole("navigation", { name: "Workspaces" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("complementary", { name: "Side panel" })).not.toBeInTheDocument();
+  act(() => setWidth(600));
+  expect(screen.getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Side panel" })).toBeInTheDocument();
+  expect(screen.queryByRole("navigation", { name: "Workspace rail" })).not.toBeInTheDocument();
+  expect(forgeLayout.getState().left?.open).toBe(true);
   expect(screen.getByText("main")).toBeInTheDocument();
 });
 
@@ -45,11 +49,11 @@ it("closing the left panel shows the rail and closes any flyout", async () => {
   expect(useUIStore.getState().flyoutWorkspaceId).toBeNull();
 });
 
-it("brings both panels back at their widths when the window widens again", () => {
+it("keeps both panels at their widths through a narrow spell", () => {
   setWidth(1440);
   forgeLayout.resize("left", 300);
   render(<AppShell>main</AppShell>);
-  act(() => setWidth(899));
+  act(() => setWidth(600));
   act(() => setWidth(1440));
   expect(document.getElementById("vt-panel-left")).toHaveStyle({ width: "300px" });
   expect(screen.getByRole("complementary", { name: "Side panel" })).toBeInTheDocument();
@@ -77,18 +81,47 @@ it("uses the shared toolbar and left nav", () => {
   expect(screen.getByRole("button", { name: /^New chat/ })).toHaveClass("vt-nav-row");
 });
 
-it("keeps the workspace rail below 900px so navigation stays reachable", () => {
-  setWidth(1440);
+it("shows the workspace rail in a narrow window only once the user closes the left panel", async () => {
+  setWidth(600);
   render(<AppShell>main</AppShell>);
-  act(() => setWidth(899));
+  expect(screen.queryByRole("navigation", { name: "Workspace rail" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Toggle left panel" }));
   expect(screen.getByRole("navigation", { name: "Workspace rail" })).toBeInTheDocument();
 });
 
-it("shows the app name at the top of the left nav", () => {
+it("the left panel is a Dock: the locked Forge header above Workspaces", () => {
   setWidth(1440);
   render(<AppShell>main</AppShell>);
-  const nav = screen.getByRole("navigation", { name: "Workspaces" });
-  expect(within(nav).getByText("Forge")).toHaveClass("font-semibold", "px-2", "py-2");
+  const panel = document.getElementById("vt-panel-left") as HTMLElement;
+  const header = within(panel).getByRole("navigation", { name: "Forge" });
+  const workspaces = within(panel).getByRole("navigation", { name: "Workspaces" });
+  expect(within(header).getByText("Forge")).toHaveClass("font-semibold", "px-2", "py-2");
+  expect(within(header).getByRole("button", { name: /^New chat/ })).toBeInTheDocument();
+  // The header is locked: no drops, no tab or close control. Workspaces has both.
+  expect(header.closest("[data-vt-no-drop]")).not.toBeNull();
+  expect(workspaces.closest("[data-vt-no-drop]")).toBeNull();
+  expect(within(panel).queryByRole("button", { name: "Close Forge" })).not.toBeInTheDocument();
+  expect(within(panel).getByRole("button", { name: "Close Workspaces" })).toBeInTheDocument();
+  expect(within(workspaces).getByRole("button", { name: "New workspace" })).toBeInTheDocument();
+  // Settings is in the panel footer, not in the closable window.
+  expect(within(workspaces).queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+  expect(within(panel).getByRole("button", { name: "Settings" })).toBeInTheDocument();
+  // The window label names it; the section does not repeat the word.
+  expect(within(workspaces).queryByText("Workspaces")).not.toBeInTheDocument();
+});
+
+it("Settings stays reachable after closing the Workspaces window, and in the rail", async () => {
+  setWidth(1440);
+  render(<AppShell>main</AppShell>);
+  await userEvent.click(screen.getByRole("button", { name: "Close Workspaces" }));
+  expect(screen.queryByRole("navigation", { name: "Workspaces" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(useUIStore.getState().settingsOpen).toBe(true);
+  useUIStore.setState({ settingsOpen: false });
+  await userEvent.click(screen.getByRole("button", { name: "Toggle left panel" }));
+  const rail = screen.getByRole("navigation", { name: "Workspace rail" });
+  await userEvent.click(within(rail).getByRole("button", { name: "Settings" }));
+  expect(useUIStore.getState().settingsOpen).toBe(true);
 });
 
 it("shows the main area as one pane titled after the current screen, with its actions off", () => {

@@ -2,6 +2,7 @@
 import { Icon } from "@iconify/react";
 import { IconButton, IconRail as Rail, SettingsButton } from "@jordanpapaleo/voltron-ui";
 import type { WorkspaceView } from "../../bindings/WorkspaceView";
+import { leftDock } from "../../store/dock";
 import { forgeLayout } from "../../store/layout";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
@@ -77,7 +78,10 @@ export function IconRail() {
   const setNewWorkspaceOpen = useUIStore((s) => s.setNewWorkspaceOpen);
   const flyout = workspaces.find((w) => w.id === flyoutId);
   return (
-    <Rail label="Workspace rail">
+    <Rail
+      label="Workspace rail"
+      footer={<SettingsButton title="Settings (⌘,)" onClick={openSettings} />}
+    >
       <IconButton
         label="New chat"
         title="New chat (⌘N)"
@@ -130,12 +134,13 @@ export function IconRail() {
         title="Expand"
         onClick={() => {
           closeFlyout();
+          // Reopen the panel and bring the Workspaces window forward if it's there.
           forgeLayout.setOpen("left", true);
+          leftDock.focusTool("workspaces");
         }}
       >
         <Icon icon="uil:angle-double-right" className="h-5 w-5" aria-hidden="true" />
       </IconButton>
-      <SettingsButton title="Settings (⌘,)" onClick={openSettings} />
       {flyout && <RailFlyout workspace={flyout} />}
     </Rail>
   );
