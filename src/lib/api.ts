@@ -59,10 +59,26 @@ export const api = {
   fetchUpdateDocument: (url: string) =>
     invoke<{ status: number; body: string }>("fetch_update_document", { url }),
 
+  /** Quits Forge (after the window agreed: nothing unsaved, or discarded). */
+  appQuit: () => invoke<null>("app_quit"),
+  /** Tells Rust the window heard quit request `request` (else it quits after a moment). */
+  quitAck: (request: number) => invoke<null>("quit_ack", { request }),
   filesList: (folderId: string, dir: string | null) =>
     invoke<Entry[]>("files_list", { folderId, dir }),
   filePreview: (folderId: string, path: string) =>
     invoke<Preview>("file_preview", { folderId, path }),
+  /**
+   * Saves an existing file of a writable folder of the workspace; Rust keeps it
+   * inside the folder, refuses when it isn't `expectedVersion` any more (null
+   * overwrites), and returns the new version.
+   */
+  fileWrite: (
+    workspaceId: string,
+    folderId: string,
+    path: string,
+    contents: string,
+    expectedVersion: string | null,
+  ) => invoke<string>("file_write", { workspaceId, folderId, path, contents, expectedVersion }),
   fileOpenInVscode: (folderId: string, path: string) =>
     invoke<null>("file_open_in_vscode", { folderId, path }),
   workspaceWatch: (workspaceId: string) => invoke<null>("workspace_watch", { workspaceId }),

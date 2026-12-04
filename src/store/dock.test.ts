@@ -5,7 +5,6 @@ import {
   dockFor,
   FORGE_LEFT_TOOLS,
   FORGE_TOOL_CONFIG,
-  FORGE_TOOLS,
   forgeDocks,
   LEFT_DOCK_KEY,
 } from "./dock";
@@ -19,14 +18,13 @@ beforeEach(() => {
   usePanelStore.setState({ byWorkspace: {} });
 });
 
-it("To do is Forge's own tool; the right panel also allows Voltron's Chat, Terminal, Files, Usage, Changes and PR", () => {
-  expect(FORGE_TOOLS.map((t) => t.label)).toEqual(["To do"]);
-  expect(FORGE_TOOLS.every((t) => !t.multiple)).toBe(true);
+it("the right panel allows Voltron's Chat, To do, Terminal, Files, Editor, Usage, Changes and PR", () => {
   expect(FORGE_TOOL_CONFIG.right).toEqual([
     "chat",
     "todo",
     "terminal",
     "files",
+    "editor",
     "usage",
     "changes",
     "pr",

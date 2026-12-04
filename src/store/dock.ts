@@ -16,12 +16,6 @@ import {
 import { usePanelStore } from "./panel";
 
 /**
- * Forge's own tools. The right panel adds Voltron's Chat, Terminal, Files,
- * Usage, Changes and PR.
- */
-export const FORGE_TOOLS: DockTool[] = [{ id: "todo", label: "To do" }];
-
-/**
  * The left panel's tools: the locked header (brand, New chat, Search) and the
  * workspace tree with its chats and the Settings gear.
  */
@@ -30,10 +24,13 @@ export const FORGE_LEFT_TOOLS: DockTool[] = [
   { id: "workspaces", label: "Workspaces" },
 ];
 
-/** Which tools may go in which region, in "+" order. */
+/**
+ * Which tools may go in which region, in "+" order. Every right-panel tool is
+ * Voltron's (Chat, To do, Terminal, Files, Editor, Usage, Changes, PR).
+ */
 export const FORGE_TOOL_CONFIG: ToolConfig = {
   left: ["header", "workspaces"],
-  right: ["chat", "todo", "terminal", "files", "usage", "changes", "pr"],
+  right: ["chat", "todo", "terminal", "files", "editor", "usage", "changes", "pr"],
 };
 
 /** Closes every unlocked tab of a tool the region no longer offers. */

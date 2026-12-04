@@ -288,6 +288,49 @@ pub fn file_preview(
     forge_core::files::preview(&folder_path(&state, &folder_id)?, &path)
 }
 
+/// Saves a file of a workspace folder (Files' editor). The folder must belong
+/// to `workspace_id` and be writable; `files::write` keeps the path inside it
+/// and checks `expected_version`. Returns the saved file's version.
+fn write_workspace_file(
+    store: &forge_core::store::Store,
+    workspace_id: &str,
+    folder_id: &str,
+    path: &str,
+    contents: &str,
+    expected_version: Option<&str>,
+) -> CmdResult<String> {
+    let folder = store
+        .get_workspace(workspace_id)
+        .map_err(err)?
+        .folders
+        .into_iter()
+        .find(|f| f.id == folder_id)
+        .ok_or("That folder isn't in this workspace.")?;
+    if folder.read_only {
+        return Err("That folder is read-only in this workspace.".into());
+    }
+    forge_core::files::write(&folder.path, path, contents, expected_version)
+}
+
+#[tauri::command(async)]
+pub fn file_write(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    folder_id: String,
+    path: String,
+    contents: String,
+    expected_version: Option<String>,
+) -> CmdResult<String> {
+    write_workspace_file(
+        &state.store,
+        &workspace_id,
+        &folder_id,
+        &path,
+        &contents,
+        expected_version.as_deref(),
+    )
+}
+
 #[tauri::command(async)]
 pub fn file_open_in_vscode(
     state: State<'_, AppState>,
@@ -545,6 +588,55 @@ mod tests {
             serde_json::json!({"review": true, "prNumber": 142,
                 "prUrl": "https://x/pull/142", "prState": "Open"})
         );
+    }
+
+    fn workspace(
+        store: &forge_core::store::Store,
+        name: &str,
+        path: &std::path::Path,
+        read_only: bool,
+    ) -> forge_core::store::Workspace {
+        store
+            .create_workspace(NewWorkspace {
+                name: name.into(),
+                folders: vec![NewFolder {
+                    path: path.to_path_buf(),
+                    read_only,
+                }],
+                model_override: None,
+                dev_command: None,
+                require_signed: false,
+                notes: None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn saving_a_file_needs_a_writable_folder_of_that_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = forge_core::store::Store::open(&dir.path().join("forge.sqlite")).unwrap();
+        let (a, b, c) = (
+            dir.path().join("a"),
+            dir.path().join("b"),
+            dir.path().join("c"),
+        );
+        for (d, text) in [(&a, "a"), (&b, "b"), (&c, "c")] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("f.txt"), text).unwrap();
+        }
+        let wa = workspace(&store, "A", &a, false);
+        let wb = workspace(&store, "B", &b, false);
+        let wc = workspace(&store, "C", &c, true);
+        let (fa, fb, fc) = (&wa.folders[0].id, &wb.folders[0].id, &wc.folders[0].id);
+
+        write_workspace_file(&store, &wa.id, fa, "f.txt", "saved", None).unwrap();
+        assert_eq!(std::fs::read_to_string(a.join("f.txt")).unwrap(), "saved");
+        // Another workspace's folder, a read-only folder, and an escaping path.
+        assert!(write_workspace_file(&store, &wa.id, fb, "f.txt", "x", None).is_err());
+        assert!(write_workspace_file(&store, &wc.id, fc, "f.txt", "x", None).is_err());
+        assert!(write_workspace_file(&store, &wa.id, fa, "../b/f.txt", "x", None).is_err());
+        assert_eq!(std::fs::read_to_string(b.join("f.txt")).unwrap(), "b");
+        assert_eq!(std::fs::read_to_string(c.join("f.txt")).unwrap(), "c");
     }
 
     #[test]

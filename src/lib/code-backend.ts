@@ -1,14 +1,27 @@
-// Voltron's Files, Changes and PR tools run on Forge's Rust commands (git, gh,
-// files) through this backend.
-import type { CodeBackend, CodeScope } from "@jordanpapaleo/voltron-ui/code";
+// Voltron's Files, Changes, PR and To do tools run on Forge's Rust commands (git, gh,
+// files, To do) through these backends.
+import {
+  type CodeBackend,
+  type CodeScope,
+  FileChangedError,
+  type TodoBackend,
+} from "@jordanpapaleo/voltron-ui/code";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 import { api } from "./api";
+import { confirmDialog } from "./confirm";
 import { forgeTerminalBackend } from "./terminal";
+
+/** Rust's error when a save finds a newer file (KEEP IN SYNC with `files::CHANGED_ON_DISK`). */
+export const CHANGED_ON_DISK = "The file changed on disk since it was opened.";
 
 export const forgeCodeBackend: CodeBackend = {
   filesList: api.filesList,
   filePreview: api.filePreview,
+  fileWrite: (workspaceId, folderId, path, contents, expectedVersion) =>
+    api.fileWrite(workspaceId, folderId, path, contents, expectedVersion).catch((e) => {
+      throw e instanceof Error && e.message === CHANGED_ON_DISK ? new FileChangedError() : e;
+    }),
   fileOpenInVscode: async (folderId, path) => {
     await api.fileOpenInVscode(folderId, path);
   },
@@ -29,6 +42,7 @@ export const forgeCodeBackend: CodeBackend = {
   ghReviewComments: api.ghReviewComments,
   ghCreatePr: api.ghCreatePr,
   openUrl: (url) => openUrl(url),
+  confirm: confirmDialog,
   onTerminalExit: (listener) => forgeTerminalBackend.onExit((id) => listener(id)),
 };
 
@@ -44,6 +58,14 @@ export function codeScope(workspace: WorkspaceView | undefined): CodeScope | nul
       path: f.path,
       name: basename(f.path),
       exists: f.exists,
+      readOnly: f.readOnly,
     })),
   };
 }
+
+/** Voltron's To do tool on Forge's To do commands (its agents' tool server writes the same list). */
+export const forgeTodoBackend: TodoBackend = {
+  todosList: api.todosList,
+  todoAdd: api.todoAdd,
+  todoSetStatus: api.todoSetStatus,
+};

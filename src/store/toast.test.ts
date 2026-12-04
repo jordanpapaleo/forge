@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useToastStore } from "./toast";
+import { reportError, useToastStore } from "./toast";
 
 describe("useToastStore", () => {
   beforeEach(() => {
@@ -73,5 +73,23 @@ describe("useToastStore", () => {
     expect(result.current.toasts).toHaveLength(1);
     act(() => result.current.dismissToast(id));
     expect(result.current.toasts).toHaveLength(0);
+  });
+});
+
+describe("reportError", () => {
+  beforeEach(() => useToastStore.setState({ toasts: [] }));
+
+  it("shows the bare message when there is no error detail", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reportError("Open a chat to send this to the agent.");
+    expect(useToastStore.getState().toasts[0].message).toBe(
+      "Open a chat to send this to the agent.",
+    );
+  });
+
+  it("appends an error's message", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reportError("Couldn't save", new Error("disk full"));
+    expect(useToastStore.getState().toasts[0].message).toBe("Couldn't save: disk full");
   });
 });

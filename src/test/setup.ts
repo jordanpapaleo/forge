@@ -23,6 +23,11 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   revealItemInDir: vi.fn(async () => {}),
 }));
 
+vi.mock("@tauri-apps/api/window", async () => {
+  const { fakeWindow } = await import("./window");
+  return { getCurrentWindow: () => fakeWindow };
+});
+
 vi.mock("@tauri-apps/api/event", async () => {
   const { listenFor } = await import("./backend");
   return {
@@ -39,3 +44,11 @@ afterEach(async () => {
   resetChats();
   localStorage.clear();
 });
+
+// jsdom has no layout: CodeMirror (Files' editor) measures text ranges.
+if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
+  const empty = () => new DOMRect(0, 0, 0, 0);
+  Range.prototype.getBoundingClientRect = empty;
+  Range.prototype.getClientRects = () =>
+    Object.assign([], { item: () => null }) as unknown as DOMRectList;
+}

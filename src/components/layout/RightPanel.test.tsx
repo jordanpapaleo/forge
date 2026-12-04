@@ -1,14 +1,19 @@
+import { ask } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+// The linked library's own CodeMirror (one copy, so its views are found).
+import { EditorView } from "../../../node_modules/@jordanpapaleo/voltron-ui/node_modules/@codemirror/view/dist/index.js";
+import { useConfirmClose } from "../../hooks/useConfirmClose";
 import { emitRefresh } from "../../lib/scoped-query";
 import { findChat, prOf } from "../../store/chats";
 import { activeTool, dockFor, forgeDocks } from "../../store/dock";
 import { NO_WORKSPACE, openPanel, usePanelStore } from "../../store/panel";
 import { useToastStore } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
+import { nav, useUIStore } from "../../store/ui";
+import { useUpdatesStore } from "../../store/updates";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { backend, callsOf, chatCmd, handle, handleChat } from "../../test/backend";
+import { backend, callsOf, chatCmd, emit, handle, handleChat } from "../../test/backend";
 import {
   chat,
   editStep,
@@ -20,7 +25,10 @@ import {
   userMsg,
   workspace,
 } from "../../test/fixtures";
+import { requestClose } from "../../test/window";
 import { RightPanel } from "./RightPanel";
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn() }));
 
 // The shared terminal engine is one per app and listens once, so keep its
 // event listeners across the per-test backend reset (see test/setup.ts).
@@ -82,7 +90,7 @@ it("lists its tools under + in the configured order", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Add tool" }));
   // Each item's name is its first text span (a greyed item also shows why).
   const names = screen.getAllByRole("menuitem").map((m) => m.querySelector("span")?.textContent);
-  expect(names).toEqual(["Chat", "To do", "Terminal", "Files", "Usage", "Changes", "PR"]);
+  expect(names).toEqual(["Chat", "To do", "Terminal", "Files", "Editor", "Usage", "Changes", "PR"]);
 });
 
 it("opens a new chat in the workspace from + › Chat", async () => {
@@ -215,7 +223,7 @@ it("the To do tab counts open items", async () => {
   expect(await screen.findByRole("tab", { name: "To do, 2 open" })).toBeInTheDocument();
 });
 
-// Files, Changes, PR and Usage are Voltron's library tools on Forge's backend.
+// Files, Changes, PR, Usage and To do are Voltron's library tools on Forge's backend.
 describe("library tools", () => {
   const changed = [
     {
@@ -342,6 +350,248 @@ describe("library tools", () => {
       );
       act(() => emitRefresh("w1"));
       expect(await screen.findByRole("treeitem", { name: /NEW\.md/ })).toBeInTheDocument();
+    });
+
+    /** README.md on "disk", which tests change. */
+    let disk: { text: string; version: string };
+    beforeEach(() => {
+      vi.mocked(ask).mockReset();
+      handle("quit_ack", () => null);
+    });
+    function CloseGuard() {
+      useConfirmClose();
+      return null;
+    }
+    /** Opens README.md in the Files editor and returns its CodeMirror view. */
+    async function openReadme() {
+      disk = { text: "# Hi", version: "4-a" };
+      handle("file_preview", () => ({
+        text: disk.text,
+        binary: false,
+        truncated: false,
+        lossy: false,
+        version: disk.version,
+      }));
+      handle("file_write", () => "5-b");
+      open("files");
+      render(
+        <>
+          <RightPanel />
+          <CloseGuard />
+        </>,
+      );
+      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.md/ }));
+      return waitFor(() => {
+        const dom = document.querySelector(".cm-editor");
+        const view = dom && EditorView.findFromDOM(dom as HTMLElement);
+        if (!view) throw new Error("no editor");
+        return view;
+      });
+    }
+    const typeInto = (editor: EditorView, text: string) =>
+      act(() => editor.dispatch({ changes: { from: editor.state.doc.length, insert: text } }));
+
+    it("⌘S saves through file_write and refreshes the workspace", async () => {
+      const editor = await openReadme();
+      const listed = callsOf("files_list").length;
+      typeInto(editor, "!");
+      fireEvent.keyDown(editor.contentDOM, { key: "s", metaKey: true });
+      await waitFor(() =>
+        expect(backend.calls).toContainEqual({
+          cmd: "file_write",
+          args: {
+            workspaceId: "w1",
+            folderId: "f1",
+            path: "README.md",
+            contents: "# Hi!",
+            expectedVersion: "4-a",
+          },
+        }),
+      );
+      // The refresh re-lists the tree (and reloads Changes).
+      await waitFor(() => expect(callsOf("files_list").length).toBeGreaterThan(listed));
+    });
+
+    it("an agent's change on disk shows in a file with no unsaved edits", async () => {
+      await openReadme();
+      disk = { text: "# Edited by the agent", version: "9-z" };
+      act(() => emitRefresh("w1"));
+      await waitFor(() =>
+        expect(document.querySelector(".cm-content")).toHaveTextContent("# Edited by the agent"),
+      );
+    });
+
+    it("saving over an agent's newer change asks before overwriting", async () => {
+      const editor = await openReadme();
+      handle("file_write", ({ expectedVersion }) => {
+        if (expectedVersion) throw "The file changed on disk since it was opened.";
+        return "6-c";
+      });
+      vi.mocked(ask).mockResolvedValueOnce(true);
+      typeInto(editor, "!");
+      fireEvent.keyDown(editor.contentDOM, { key: "s", metaKey: true });
+      await waitFor(() => expect(callsOf("file_write")).toHaveLength(2));
+      expect(ask).toHaveBeenCalledWith(
+        "README.md changed on disk since you opened it. Overwrite it with your version?",
+        expect.objectContaining({ kind: "warning" }),
+      );
+      expect(callsOf("file_write")[1].args).toMatchObject({
+        contents: "# Hi!",
+        expectedVersion: null,
+      });
+    });
+
+    it("leaving the workspace with unsaved edits asks; no stays", async () => {
+      useWorkspacesStore.setState({
+        workspaces: [workspace(), workspace({ id: "w2", name: "other" })],
+      });
+      const editor = await openReadme();
+      typeInto(editor, "!");
+      vi.mocked(ask).mockResolvedValueOnce(false);
+      act(() => useUIStore.getState().navigate({ view: "workspace", workspaceId: "w2" }));
+      await waitFor(() =>
+        expect(ask).toHaveBeenCalledWith(
+          "Discard unsaved changes to README.md?",
+          expect.objectContaining({ kind: "warning" }),
+        ),
+      );
+      expect(nav.getState().current).toMatchObject({ workspaceId: "w1" });
+      vi.mocked(ask).mockResolvedValueOnce(true);
+      act(() => useUIStore.getState().navigate({ view: "workspace", workspaceId: "w2" }));
+      await waitFor(() => expect(nav.getState().current).toMatchObject({ workspaceId: "w2" }));
+    });
+
+    it("quitting (⌘Q) acknowledges the request, then quits at once with nothing unsaved", async () => {
+      await openReadme();
+      handle("app_quit", () => null);
+      act(() => emit("forge://quit-requested", 7));
+      await waitFor(() => expect(callsOf("app_quit")).toHaveLength(1));
+      expect(callsOf("quit_ack")).toEqual([{ cmd: "quit_ack", args: { request: 7 } }]);
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it("quitting with unsaved edits asks; no keeps Forge running", async () => {
+      const editor = await openReadme();
+      handle("app_quit", () => null);
+      typeInto(editor, "!");
+      vi.mocked(ask).mockResolvedValueOnce(false);
+      act(() => emit("forge://quit-requested", 1));
+      await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+      await act(async () => {});
+      expect(callsOf("app_quit")).toHaveLength(0);
+      vi.mocked(ask).mockResolvedValueOnce(true);
+      act(() => emit("forge://quit-requested", 1));
+      await waitFor(() => expect(callsOf("app_quit")).toHaveLength(1));
+    });
+
+    it("if the question itself fails, closing and quitting still go ahead", async () => {
+      const editor = await openReadme();
+      handle("app_quit", () => null);
+      typeInto(editor, "!");
+      vi.mocked(ask).mockRejectedValue(new Error("dialog plugin missing"));
+      expect(await requestClose()).toBe(true);
+      act(() => emit("forge://quit-requested", 1));
+      await waitFor(() => expect(callsOf("app_quit")).toHaveLength(1));
+      expect(
+        useToastStore
+          .getState()
+          .toasts.map((t) => t.message)
+          .join(),
+      ).toMatch(/Couldn't ask about unsaved changes/);
+    });
+
+    it("two close requests while asking share one question", async () => {
+      const editor = await openReadme();
+      typeInto(editor, "!");
+      let answer!: (ok: boolean) => void;
+      vi.mocked(ask).mockReturnValueOnce(new Promise<boolean>((r) => (answer = r)));
+      const first = requestClose();
+      const second = requestClose();
+      answer(false);
+      expect(await first).toBe(false);
+      expect(await second).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it("deleting the workspace with unsaved edits asks first; no keeps it", async () => {
+      const editor = await openReadme();
+      handle("workspace_delete", () => null);
+      typeInto(editor, "!");
+      vi.mocked(ask).mockResolvedValueOnce(false);
+      await act(() => useWorkspacesStore.getState().deleteWorkspace("w1"));
+      expect(callsOf("workspace_delete")).toHaveLength(0);
+      vi.mocked(ask).mockResolvedValueOnce(true);
+      await act(() => useWorkspacesStore.getState().deleteWorkspace("w1"));
+      expect(callsOf("workspace_delete")).toHaveLength(1);
+      // Asked once per delete: leaving the deleted workspace doesn't ask again.
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(nav.getState().current).toEqual({ view: "home" });
+    });
+
+    it("installing an update with unsaved edits asks first; no installs nothing", async () => {
+      const editor = await openReadme();
+      typeInto(editor, "!");
+      vi.mocked(ask).mockResolvedValueOnce(false);
+      await act(() => useUpdatesStore.getState().install());
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(useUpdatesStore.getState().installing).toBe(false);
+      expect(backend.calls.some((c) => c.cmd.startsWith("plugin:app|"))).toBe(false);
+    });
+
+    it("closing the window with unsaved edits asks; no keeps it open", async () => {
+      const editor = await openReadme();
+      expect(await requestClose()).toBe(true);
+      expect(ask).not.toHaveBeenCalled();
+      typeInto(editor, "!");
+      vi.mocked(ask).mockResolvedValueOnce(false);
+      expect(await requestClose()).toBe(false);
+      vi.mocked(ask).mockResolvedValueOnce(true);
+      expect(await requestClose()).toBe(true);
+    });
+
+    it("a dock saved before the Editor split still shows Files; a click opens the Editor beside it", async () => {
+      handle("file_preview", () => ({
+        text: "# Hi",
+        binary: false,
+        truncated: false,
+        lossy: false,
+      }));
+      forgeDocks.clear();
+      localStorage.setItem(
+        "forge.dock.w1",
+        JSON.stringify({
+          layout: { root: { type: "pane", id: "main" }, activeId: "main", maximizedId: null },
+          groups: {
+            main: { tabs: [{ id: "files-old", tool: "files" }], activeTabId: "files-old" },
+          },
+        }),
+      );
+      render(<RightPanel />);
+      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.md/ }));
+      expect(await screen.findByRole("tab", { name: "README.md" })).toHaveAttribute(
+        "data-preview",
+        "true",
+      );
+      const groups = Object.values(dockFor("w1").getState().groups).map((g) =>
+        g.tabs.map((t) => t.tool),
+      );
+      expect(groups).toEqual([["files"], ["editor"]]);
+    });
+
+    it("a read-only folder's files open read-only", async () => {
+      handle("file_preview", () => ({
+        text: "# Hi",
+        binary: false,
+        truncated: false,
+        lossy: false,
+      }));
+      useWorkspacesStore.setState({
+        workspaces: [workspace({ folders: [{ ...workspace().folders[0], readOnly: true }] })],
+      });
+      open("files");
+      render(<RightPanel />);
+      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.md/ }));
+      expect(await screen.findByText(/Read-only: this folder is read-only/)).toBeInTheDocument();
     });
 
     it("without a workspace, says to pick one", async () => {
@@ -560,6 +810,164 @@ describe("library tools", () => {
       open("usage");
       render(<RightPanel />);
       expect(await screen.findByText("Open a chat to see its usage.")).toBeInTheDocument();
+    });
+  });
+
+  describe("To do", () => {
+    const item = (over: Record<string, unknown> = {}) => ({
+      id: "t1",
+      workspaceId: "w1",
+      chatId: "c9",
+      kind: "task",
+      title: "Add STRIPE_KEY to .env",
+      detail: "Checkout needs it.",
+      file: null,
+      line: null,
+      severity: null,
+      status: "open",
+      note: null,
+      createdAt: "2026-12-02T10:00:00Z",
+      updatedAt: "2026-12-02T10:00:00Z",
+      ...over,
+    });
+    const finding = item({
+      id: "f1",
+      kind: "finding",
+      title: "Unchecked unwrap",
+      file: "src/lib.rs",
+      line: 42,
+      severity: "important",
+    });
+    let items: ReturnType<typeof item>[];
+
+    beforeEach(() => {
+      items = [item(), finding];
+      handle("todos_list", ({ includeClosed }) =>
+        includeClosed ? items : items.filter((t) => t.status === "open"),
+      );
+      handle("todo_set_status", ({ id, status }) => {
+        items = items.map((t) => (t.id === id ? { ...t, status: status as string } : t));
+        return items.find((t) => t.id === id);
+      });
+      handleChat("chat_send", () => null);
+      useWorkspacesStore.setState({
+        chatsByWorkspace: { w1: [chat(), chat({ id: "c9", title: "Billing" })] },
+      });
+    });
+
+    it("lists the workspace's items from Forge's To do commands", async () => {
+      open("todo");
+      render(<RightPanel />);
+      const findings = await screen.findByRole("region", { name: "Findings" });
+      expect(within(findings).getByText("src/lib.rs:42")).toBeInTheDocument();
+      expect(backend.calls).toContainEqual({
+        cmd: "todos_list",
+        args: { workspaceId: "w1", includeClosed: false },
+      });
+    });
+
+    it("resolving an item updates the tab's count", async () => {
+      open("todo");
+      render(<RightPanel />);
+      await screen.findByRole("tab", { name: "To do, 2 open" });
+      const row = await screen.findByRole("listitem", { name: "Add STRIPE_KEY to .env" });
+      await userEvent.click(within(row).getByRole("button", { name: "Resolve" }));
+      expect(backend.calls).toContainEqual({
+        cmd: "todo_set_status",
+        args: { id: "t1", status: "resolved", note: null },
+      });
+      expect(await screen.findByRole("tab", { name: "To do, 1 open" })).toBeInTheDocument();
+    });
+
+    it("an agent changing the list shows at once", async () => {
+      open("todo");
+      render(<RightPanel />);
+      await screen.findByRole("listitem", { name: "Unchecked unwrap" });
+      items = [item()];
+      act(() => emitRefresh("w1"));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("listitem", { name: "Unchecked unwrap" }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(screen.getByRole("tab", { name: "To do, 1 open" })).toBeInTheDocument();
+    });
+
+    it("an item added by hand goes to this workspace", async () => {
+      handle("todo_add", ({ item: added }) => item({ id: "t9", ...(added as object) }));
+      open("todo");
+      render(<RightPanel />);
+      await userEvent.click(await screen.findByRole("button", { name: "Add" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Call the bank");
+      await userEvent.click(screen.getByRole("button", { name: "Add item" }));
+      expect(callsOf("todo_add")[0]?.args).toMatchObject({
+        workspaceId: "w1",
+        item: { kind: "task", title: "Call the bank" },
+      });
+    });
+
+    it("Discuss sends to the current chat in Ask mode, on its own model and connection", async () => {
+      seedChats(chat({ model: "m1", connection: "gw" }));
+      open("todo");
+      render(<RightPanel />);
+      const row = await screen.findByRole("listitem", { name: "Add STRIPE_KEY to .env" });
+      await userEvent.click(within(row).getByRole("button", { name: "Discuss" }));
+      const sent = callsOf(chatCmd("chat_send"))[0]?.args;
+      expect(sent).toMatchObject({ id: "c1" });
+      expect(sent?.text).toContain("t1");
+      expect(sent?.opts).toEqual({ model: "m1", mode: "ask", connection: "gw" });
+    });
+
+    it("Fix asks the agent to resolve it with Forge's tool server", async () => {
+      open("todo");
+      render(<RightPanel />);
+      const row = await screen.findByRole("listitem", { name: "Unchecked unwrap" });
+      await userEvent.click(within(row).getByRole("button", { name: "Fix" }));
+      const sent = callsOf(chatCmd("chat_send"))[0]?.args;
+      expect(sent?.text).toContain("the forge resolve_todo tool (id f1)");
+      expect(sent?.opts).toMatchObject({ mode: "agent" });
+    });
+
+    it("without an open chat, Discuss explains instead of sending", async () => {
+      useUIStore.getState().navigate({ view: "workspace", workspaceId: "w1" });
+      open("todo");
+      render(<RightPanel />);
+      const row = await screen.findByRole("listitem", { name: "Add STRIPE_KEY to .env" });
+      await userEvent.click(within(row).getByRole("button", { name: "Discuss" }));
+      expect(callsOf(chatCmd("chat_send"))).toHaveLength(0);
+      expect(useToastStore.getState().toasts.at(-1)?.message).toMatch(/Open a chat/);
+    });
+
+    it("an item opens the chat that raised it", async () => {
+      open("todo");
+      render(<RightPanel />);
+      const row = await screen.findByRole("listitem", { name: "Add STRIPE_KEY to .env" });
+      await userEvent.click(within(row).getByRole("button", { name: "From Billing" }));
+      expect(useUIStore.getState().current()).toEqual({
+        view: "chat",
+        workspaceId: "w1",
+        chatId: "c9",
+      });
+    });
+
+    it("a failed update toasts", async () => {
+      handle("todo_set_status", () => {
+        throw new Error("db locked");
+      });
+      open("todo");
+      render(<RightPanel />);
+      const row = await screen.findByRole("listitem", { name: "Add STRIPE_KEY to .env" });
+      await userEvent.click(within(row).getByRole("button", { name: "Dismiss" }));
+      await waitFor(() =>
+        expect(useToastStore.getState().toasts.at(-1)?.message).toMatch(/Couldn't update the item/),
+      );
+    });
+
+    it("without a workspace, says to pick one", async () => {
+      useUIStore.getState().reset();
+      dockFor(NO_WORKSPACE).openTool({ id: "todo" });
+      render(<RightPanel />);
+      expect(await screen.findByText("Pick a workspace to use To do.")).toBeInTheDocument();
     });
   });
 });

@@ -3,7 +3,9 @@
  * rail flyout and the new-workspace dialog. Same model as Helm/Judgement.
  */
 import { createHistory, type HistoryState, useHistory } from "@jordanpapaleo/voltron-ui";
+import { confirmDiscardUnsaved, unsavedFiles } from "@jordanpapaleo/voltron-ui/code";
 import { create } from "zustand";
+import { confirmDialog } from "../lib/confirm";
 
 export type NavEntry =
   | { view: "home" }
@@ -12,8 +14,21 @@ export type NavEntry =
 
 const HOME: NavEntry = { view: "home" };
 
+const workspaceOf = (entry: NavEntry) => (entry.view === "home" ? null : entry.workspaceId);
+
+/**
+ * Leaving a workspace unmounts its Files editor, so with unsaved edits there
+ * it asks first (back/forward and every navigate).
+ */
+export function canLeave(from: NavEntry, to: NavEntry): boolean | Promise<boolean> {
+  const workspaceId = workspaceOf(from);
+  if (!workspaceId || workspaceId === workspaceOf(to)) return true;
+  if (unsavedFiles(workspaceId).length === 0) return true;
+  return confirmDiscardUnsaved(confirmDialog, workspaceId);
+}
+
 /** The back/forward history: the library component, one per app. */
-export const nav = createHistory<NavEntry>({ initial: HOME });
+export const nav = createHistory<NavEntry>({ initial: HOME, canLeave });
 
 /** Hook: a value derived from the current place. */
 export function useNavEntry<S>(select: (entry: NavEntry) => S): S {

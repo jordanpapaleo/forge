@@ -16,6 +16,7 @@ import {
   type UpdateCheckResult,
   type UpdateFlowResult,
 } from "../lib/check-for-updates";
+import { okToLeave } from "../lib/confirm";
 import { useUIStore } from "./ui";
 
 /** The last check or install. "update-available" waits for Install and Relaunch. */
@@ -69,6 +70,8 @@ export const useUpdatesStore = create<UpdatesState>((set, get) => ({
   },
   install: async () => {
     if (get().checking || get().installing) return;
+    // Relaunching ends the app without a window close: ask about unsaved edits first.
+    if (!(await okToLeave())) return;
     set({ installing: true });
     try {
       set({ result: await checkAndInstallUpdate(getVersion, installSignedRelease) });

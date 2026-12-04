@@ -11,7 +11,7 @@ import {
   SidePanel,
   usePanelLayout,
 } from "@jordanpapaleo/voltron-ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { forgeLayout, forgePanes, RIGHT_BOUNDS } from "../../store/layout";
 import { useCurrentPanel, usePanelStore } from "../../store/panel";
 import { useNavEntry, useUIStore } from "../../store/ui";
@@ -46,6 +46,9 @@ export function AppShell({
   const pane = useMainPaneTitle();
   const openSettings = useUIStore((s) => s.openSettings);
   const { open: rightOpen, width: rightWidth, workspaceKey } = useCurrentPanel();
+  // Once the right panel has been open, it stays mounted (see SidePanel below).
+  const [rightOpened, setRightOpened] = useState(rightOpen);
+  if (rightOpen && !rightOpened) setRightOpened(true);
   return (
     <AppFrame>
       <AppToolbar trailing={toolbarTrailing} />
@@ -58,7 +61,7 @@ export function AppShell({
           <LeftColumn />
         </SidePanel>
         <Main className="p-1">
-          <PaneWorkspace layout={forgePanes}>
+          <PaneWorkspace layout={forgePanes} controls="none">
             {() => (
               <Pane title={pane.title} context={pane.context}>
                 {children}
@@ -69,6 +72,9 @@ export function AppShell({
         <SidePanel
           side="right"
           open={rightOpen}
+          // Mounted on first open (nothing in it runs before), then kept while
+          // closed, so the Editor keeps unsaved edits.
+          keepMounted={rightOpened}
           width={rightWidth}
           bounds={RIGHT_BOUNDS}
           onResize={(width) => usePanelStore.getState().setWidth(workspaceKey, width)}

@@ -1,14 +1,20 @@
 //! The Files tab (W11): one directory level at a time (lazy), every file
-//! including hidden and `.gitignore`d ones (marked `ignored`), plus a capped
-//! read-only preview. Git's own `.git` folder stays out.
+//! including hidden and `.gitignore`d ones (marked `ignored`), a capped
+//! preview, and saving an existing file inside its folder (the editor's ⌘S).
+//! Git's own `.git` folder stays out.
 
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use ts_rs::TS;
 
-const PREVIEW_BYTES: usize = 256 * 1024;
+/// `write`'s error when the file isn't the version the editor loaded.
+/// KEEP IN SYNC with `CHANGED_ON_DISK` in `src/lib/code-backend.ts`.
+pub const CHANGED_ON_DISK: &str = "The file changed on disk since it was opened.";
+
+/// Files up to this size come whole (and can be edited); larger ones are cut.
+const PREVIEW_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +35,19 @@ pub struct Preview {
     pub text: Option<String>,
     pub binary: bool,
     pub truncated: bool,
+    /// Not valid UTF-8, so `text` replaced some bytes (the editor won't save it).
+    pub lossy: bool,
+    /// The whole file's version (see `version_of`); none when cut or binary.
+    pub version: Option<String>,
+}
+
+/// A file's version: its length and FNV-1a hash, so a save can tell whether
+/// the file changed since it was read (mtimes can repeat within a tick).
+pub fn version_of(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    format!("{}-{hash:016x}", bytes.len())
 }
 
 /// `root/rel`, refusing anything that resolves outside `root`.
@@ -98,13 +117,102 @@ pub fn preview(root: &Path, rel: &str) -> Result<Preview, String> {
             text: None,
             binary: true,
             truncated: false,
+            lossy: false,
+            version: None,
         });
     }
     let truncated = buf.len() > PREVIEW_BYTES;
     buf.truncate(PREVIEW_BYTES);
+    let version = (!truncated).then(|| version_of(&buf));
+    let (text, lossy) = match String::from_utf8(buf) {
+        Ok(text) => (text, false),
+        // A cut can split a character; only a whole file counts as lossy.
+        Err(e) => (
+            String::from_utf8_lossy(e.as_bytes()).into_owned(),
+            !truncated,
+        ),
+    };
     Ok(Preview {
-        text: Some(String::from_utf8_lossy(&buf).into_owned()),
+        text: Some(text),
         binary: false,
         truncated,
+        lossy,
+        version,
     })
+}
+
+/// Saves `contents` over an existing file at `root/rel`. Refuses anything that
+/// isn't a plain relative path (absolute, `..`) or that resolves outside
+/// `root` (symlinks), and never creates files. Atomic: writes a temp file
+/// beside the target (keeping its permissions), then renames it over.
+/// A symlink inside `root` to a file inside `root` updates that file.
+///
+/// With `expected` (a `Preview::version`), refuses with `CHANGED_ON_DISK` when
+/// the file no longer matches it; `None` overwrites. Returns the new version.
+pub fn write(
+    root: &Path,
+    rel: &str,
+    contents: &str,
+    expected: Option<&str>,
+) -> Result<String, String> {
+    let plain = !rel.is_empty()
+        && Path::new(rel)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if !plain {
+        return Err("That path is outside the folder.".into());
+    }
+    let target = inside(root, rel)?;
+    // Git's internals stay out, as in `list_dir` (also through a symlink).
+    let real_root = root.canonicalize().map_err(|e| e.to_string())?;
+    // Any case: on case-insensitive file systems `.GIT` is the same folder.
+    let in_git = |p: &Path| {
+        p.components()
+            .any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(".git"))
+    };
+    if in_git(Path::new(rel)) || in_git(target.strip_prefix(&real_root).unwrap_or(&target)) {
+        return Err("Files inside .git can't be edited here.".into());
+    }
+    let meta = std::fs::metadata(&target).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err(format!("{rel} isn't a file."));
+    }
+    if meta.permissions().readonly() {
+        return Err(format!("{rel} is read-only on disk."));
+    }
+    if let Some(expected) = expected {
+        // Only files up to the preview cap have versions; a bigger one changed.
+        if meta.len() > PREVIEW_BYTES as u64 {
+            return Err(CHANGED_ON_DISK.into());
+        }
+        let on_disk = std::fs::read(&target).map_err(|e| e.to_string())?;
+        if version_of(&on_disk) != expected {
+            return Err(CHANGED_ON_DISK.into());
+        }
+    }
+    let dir = target.parent().ok_or("That path has no folder.")?;
+    let name = target
+        .file_name()
+        .ok_or("That path has no file name.")?
+        .to_string_lossy();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = dir.join(format!(".{name}.forge-{}-{stamp}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        std::io::Write::write_all(&mut file, contents.as_bytes())?;
+        file.set_permissions(meta.permissions())?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, &target)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.map_err(|e| e.to_string())?;
+    Ok(version_of(contents.as_bytes()))
 }

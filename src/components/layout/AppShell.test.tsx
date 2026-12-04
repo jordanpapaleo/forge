@@ -2,7 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { leftDock } from "../../store/dock";
 import { forgeLayout } from "../../store/layout";
-import { usePanelStore } from "../../store/panel";
+import { NO_WORKSPACE, usePanelStore } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { AppShell } from "./AppShell";
@@ -134,9 +134,10 @@ it("shows the main area as one pane titled after the current screen, with its ac
   render(<AppShell>main</AppShell>);
   const pane = screen.getByRole("region", { name: "Home" });
   expect(within(pane).getByText("main")).toBeInTheDocument();
-  for (const name of ["Split right", "Split down", "Expand pane", "Close pane"]) {
-    expect(within(pane).getByRole("button", { name })).toBeDisabled();
-  }
+  // Hidden, not disabled: the main panel header keeps its title and no controls.
+  expect(within(pane.querySelector("header") as HTMLElement).queryAllByRole("button")).toHaveLength(
+    0,
+  );
 });
 
 it("shows a side panel narrower when the main area would drop below 320px, keeping its saved width", () => {
@@ -146,4 +147,19 @@ it("shows a side panel narrower when the main area would drop below 320px, keepi
   const left = Number.parseFloat(document.getElementById("vt-panel-left")?.style.width ?? "");
   expect(left).toBeLessThan(300);
   expect(forgeLayout.getState().left?.width).toBe(300);
+});
+
+it("the right panel mounts on first open, then stays mounted while closed", () => {
+  setWidth(1440);
+  act(() => usePanelStore.getState().setOpen(NO_WORKSPACE, false));
+  render(<AppShell>main</AppShell>);
+  // Never opened: nothing in it runs yet (no terminals, no queries).
+  expect(document.getElementById("vt-panel-right")).toBeNull();
+  act(() => usePanelStore.getState().setOpen(NO_WORKSPACE, true));
+  const panel = document.getElementById("vt-panel-right");
+  expect(panel).not.toBeNull();
+  // Closed again: hidden, but still mounted (unsaved Editor edits survive).
+  act(() => usePanelStore.getState().setOpen(NO_WORKSPACE, false));
+  expect(document.getElementById("vt-panel-right")).toBe(panel);
+  expect(panel).toHaveAttribute("hidden");
 });

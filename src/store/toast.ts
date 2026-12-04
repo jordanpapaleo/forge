@@ -44,8 +44,14 @@ export const useToastStore = create<ToastStore>((set) => ({
 }));
 
 /** Convenience for error paths: log for devtools and show a user-visible toast. */
-export function reportError(message: string, error: unknown): void {
+export function reportError(message: string, error?: unknown): void {
   console.error(message, error);
-  const detail = error instanceof Error ? error.message : String(error);
+  // No error (e.g. "Open a chat first") shows just the message.
+  const detail =
+    error === undefined || error === null
+      ? ""
+      : error instanceof Error
+        ? error.message
+        : String(error);
   useToastStore.getState().showToast(detail ? `${message}: ${detail}` : message, "error");
 }

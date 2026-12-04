@@ -4,10 +4,12 @@
  * store (`./chats`): every write goes there and the lists follow.
  */
 import { type Chat, resolveChoice } from "@jordanpapaleo/voltron-ui/chat";
+import { confirmDiscardUnsaved } from "@jordanpapaleo/voltron-ui/code";
 import { create } from "zustand";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 import { api } from "../lib/api";
+import { confirmDialog } from "../lib/confirm";
 import { chatBackend, chatStore, onChatsChanged } from "./chats";
 import { useSettingsStore } from "./settings";
 import { nav, useUIStore } from "./ui";
@@ -103,13 +105,16 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
   },
   updateWorkspace: async (id, input) => replaceWorkspace(await api.workspaceUpdate(id, input)),
   deleteWorkspace: async (id) => {
+    // Its Files editor goes with it: ask about unsaved edits before deleting.
+    if (!(await confirmDiscardUnsaved(confirmDialog, id))) return;
     // Forge deletes the workspace's chats in the engine too.
     await api.workspaceDelete(id);
     const { [id]: _gone, ...chats } = get().chatsByWorkspace;
     set({ workspaces: get().workspaces.filter((w) => w.id !== id), chatsByWorkspace: chats });
     const entry = useUIStore.getState().current();
     if (entry.view !== "home" && entry.workspaceId === id) {
-      useUIStore.getState().navigate({ view: "home" });
+      // Already asked (and the workspace is gone): leave without asking again.
+      nav.replace({ view: "home" });
     }
   },
   addFolders: async (workspaceId, paths) => {

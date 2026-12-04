@@ -6,6 +6,7 @@ import { SettingsModal } from "./components/settings/SettingsModal";
 import { SetupView } from "./components/setup/SetupView";
 import { ToastContainer } from "./components/ToastContainer";
 import { NewWorkspaceDialog } from "./components/workspaces/NewWorkspaceDialog";
+import { useConfirmClose } from "./hooks/useConfirmClose";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useWorkspaceWatch } from "./hooks/useWorkspaceWatch";
 import { listenToChats } from "./store/chats";
@@ -58,6 +59,7 @@ async function boot() {
 export default function App() {
   useShortcuts();
   useWorkspaceWatch();
+  useConfirmClose();
   const settingsOpen = useUIStore((s) => s.settingsOpen);
   const setupOpen = useUIStore((s) => s.setupOpen);
   const workspaceDialog = useUIStore((s) => (s.newWorkspaceOpen ? "new" : s.editingWorkspaceId));
