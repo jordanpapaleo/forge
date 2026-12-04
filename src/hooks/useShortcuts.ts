@@ -1,23 +1,13 @@
-// App keyboard shortcuts: ⌘←/⌘→ history (not while typing), ⌘N new chat,
-// ⌘, settings, Esc closes settings and the rail flyout.
+// App keyboard shortcuts: ⌘N new chat, ⌘, settings, Esc closes settings and
+// the rail flyout. Back/forward keys live in useHistoryShortcuts (voltron-ui).
+import { useHistoryShortcuts } from "@jordanpapaleo/voltron-ui";
 import { useEffect } from "react";
 import { reportError } from "../store/toast";
-import { useUIStore } from "../store/ui";
+import { nav, useUIStore } from "../store/ui";
 import { useWorkspacesStore } from "../store/workspaces";
 
-const TYPING_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
-
-function isTyping(target: EventTarget | null) {
-  const el = target as HTMLElement | null;
-  if (!el?.tagName) return false;
-  return (
-    el.isContentEditable ||
-    TYPING_TAGS.has(el.tagName) ||
-    !!el.closest('[contenteditable=""], [contenteditable="true"]')
-  );
-}
-
 export function useShortcuts() {
+  useHistoryShortcuts(nav);
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const ui = useUIStore.getState();
@@ -27,12 +17,7 @@ export function useShortcuts() {
         return;
       }
       if (!e.metaKey) return;
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        if (isTyping(e.target)) return;
-        e.preventDefault();
-        if (e.key === "ArrowLeft") ui.goBack();
-        else ui.goForward();
-      } else if (e.key === ",") {
+      if (e.key === ",") {
         e.preventDefault();
         ui.openSettings();
       } else if (e.key.toLowerCase() === "n") {

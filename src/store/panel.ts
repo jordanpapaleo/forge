@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { dockFor } from "./dock";
 import { clampRight, RIGHT_BOUNDS, type RightTab } from "./layout";
-import { useUIStore } from "./ui";
+import { useNavEntry, useUIStore } from "./ui";
 
 export interface PanelState {
   tab: RightTab;
@@ -68,8 +68,7 @@ export function currentWorkspaceKey(): string {
 
 /** Hook: the current workspace's panel state. */
 export function useCurrentPanel(): PanelState & { workspaceKey: string } {
-  const workspaceKey = useUIStore((s) => {
-    const e = s.history[s.index];
+  const workspaceKey = useNavEntry((e) => {
     return e.view === "home" ? NO_WORKSPACE : e.workspaceId;
   });
   const state = usePanelStore((s) => s.byWorkspace[workspaceKey]) ?? load(workspaceKey);

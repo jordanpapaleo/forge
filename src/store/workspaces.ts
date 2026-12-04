@@ -10,7 +10,7 @@ import type { WorkspaceView } from "../bindings/WorkspaceView";
 import { api } from "../lib/api";
 import { chatBackend, chatStore, onChatsChanged } from "./chats";
 import { useSettingsStore } from "./settings";
-import { useUIStore } from "./ui";
+import { nav, useUIStore } from "./ui";
 
 export const NEW_CHAT_TITLE = "New chat";
 
@@ -155,3 +155,33 @@ onChatsChanged(() => {
   }
   useWorkspacesStore.setState({ chatsByWorkspace: next });
 });
+
+/**
+ * Back/forward can land on a workspace or chat deleted since. Show what is
+ * left of it (the workspace, else Home) instead of a dead page, in place so
+ * no extra step is added.
+ */
+let lastEntries = nav.getState().entries;
+let lastIndex = nav.getState().index;
+function leaveDeadPlace() {
+  const state = nav.getState();
+  // Only a step through history (same entries, new index) can land somewhere
+  // dead; a fresh push or replace is somewhere the app just chose to go.
+  const stepped = state.entries === lastEntries && state.index !== lastIndex;
+  lastEntries = state.entries;
+  lastIndex = state.index;
+  if (!stepped) return;
+  const entry = state.current;
+  if (entry.view === "home") return;
+  const { workspaces, chatsByWorkspace } = useWorkspacesStore.getState();
+  if (!workspaces.some((w) => w.id === entry.workspaceId)) {
+    nav.replace({ view: "home" });
+    return;
+  }
+  if (entry.view !== "chat") return;
+  const chats = chatsByWorkspace[entry.workspaceId];
+  if (chats && !chats.some((c) => c.id === entry.chatId)) {
+    nav.replace({ view: "workspace", workspaceId: entry.workspaceId });
+  }
+}
+nav.subscribe(leaveDeadPlace);

@@ -18,6 +18,10 @@ const a = { view: "chat", workspaceId: "w1", chatId: "a" } as const;
 const b = { view: "chat", workspaceId: "w1", chatId: "b" } as const;
 
 beforeEach(() => {
+  useWorkspacesStore.setState({
+    workspaces: [{ id: "w1" }] as never,
+    chatsByWorkspace: { w1: [{ id: "a" }, { id: "b" }] as never },
+  });
   useUIStore.getState().reset();
   useUIStore.getState().navigate(a);
   useUIStore.getState().navigate(b);
@@ -52,4 +56,23 @@ it("⌘N starts a new chat in the current workspace", () => {
   render(<Harness />);
   fireEvent.keyDown(document.body, { key: "n", metaKey: true });
   expect(createChat).toHaveBeenCalledWith("w1");
+});
+
+it("⌘[ and ⌘] step back and forward, and mouse buttons 3/4 too", () => {
+  render(<Harness />);
+  fireEvent.keyDown(document.body, { key: "[", metaKey: true });
+  expect(useUIStore.getState().current()).toEqual(a);
+  fireEvent.keyDown(document.body, { key: "]", metaKey: true });
+  expect(useUIStore.getState().current()).toEqual(b);
+  fireEvent.mouseUp(document.body, { button: 3 });
+  expect(useUIStore.getState().current()).toEqual(a);
+  fireEvent.mouseUp(document.body, { button: 4 });
+  expect(useUIStore.getState().current()).toEqual(b);
+});
+
+it("⌘[ and ⌘→ do nothing while typing", () => {
+  const { getByLabelText } = render(<Harness />);
+  fireEvent.keyDown(getByLabelText("field"), { key: "[", metaKey: true });
+  fireEvent.keyDown(getByLabelText("editor"), { key: "ArrowRight", metaKey: true });
+  expect(useUIStore.getState().current()).toEqual(b);
 });

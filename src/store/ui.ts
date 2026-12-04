@@ -2,6 +2,7 @@
  * Navigation and transient UI state: history (back/forward), settings modal,
  * rail flyout and the new-workspace dialog. Same model as Helm/Judgement.
  */
+import { createHistory, type HistoryState, useHistory } from "@jordanpapaleo/voltron-ui";
 import { create } from "zustand";
 
 export type NavEntry =
@@ -10,15 +11,16 @@ export type NavEntry =
   | { view: "chat"; workspaceId: string; chatId: string };
 
 const HOME: NavEntry = { view: "home" };
-const MAX_HISTORY = 100;
 
-function same(a: NavEntry, b: NavEntry) {
-  return JSON.stringify(a) === JSON.stringify(b);
+/** The back/forward history: the library component, one per app. */
+export const nav = createHistory<NavEntry>({ initial: HOME });
+
+/** Hook: a value derived from the current place. */
+export function useNavEntry<S>(select: (entry: NavEntry) => S): S {
+  return useHistory(nav, (s: HistoryState<NavEntry>) => select(s.current));
 }
 
 interface UIStore {
-  history: NavEntry[];
-  index: number;
   current: () => NavEntry;
   canGoBack: () => boolean;
   canGoForward: () => boolean;
@@ -53,8 +55,6 @@ interface UIStore {
 }
 
 const initial = {
-  history: [HOME],
-  index: 0,
   settingsOpen: false,
   settingsTab: null as string | null,
   flyoutWorkspaceId: null,
@@ -65,20 +65,17 @@ const initial = {
 
 export const useUIStore = create<UIStore>((set, get) => ({
   ...initial,
-  current: () => get().history[get().index],
-  canGoBack: () => get().index > 0,
-  canGoForward: () => get().index < get().history.length - 1,
+  current: () => nav.getState().current,
+  canGoBack: () => nav.getState().canBack,
+  canGoForward: () => nav.getState().canForward,
   navigate: (entry) => {
-    const { history, index } = get();
-    if (same(history[index], entry)) return;
-    const next = [...history.slice(0, index + 1), entry].slice(-MAX_HISTORY);
-    set({ history: next, index: next.length - 1 });
+    nav.push(entry);
   },
   goBack: () => {
-    if (get().canGoBack()) set({ index: get().index - 1 });
+    nav.back();
   },
   goForward: () => {
-    if (get().canGoForward()) set({ index: get().index + 1 });
+    nav.forward();
   },
 
   openSettings: (tab?: unknown) =>
@@ -96,5 +93,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
   openSetup: () => set({ setupOpen: true, settingsOpen: false }),
   closeSetup: () => set({ setupOpen: false }),
 
-  reset: () => set({ ...initial }),
+  reset: () => {
+    nav.reset(HOME);
+    set({ ...initial });
+  },
 }));

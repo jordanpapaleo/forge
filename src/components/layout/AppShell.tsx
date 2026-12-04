@@ -14,7 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { forgeLayout, forgePanes, RIGHT_BOUNDS } from "../../store/layout";
 import { useCurrentPanel, usePanelStore } from "../../store/panel";
-import { useUIStore } from "../../store/ui";
+import { useNavEntry, useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { AppToolbar } from "./AppToolbar";
 import { IconRail } from "./IconRail";
@@ -23,7 +23,7 @@ import { RightPanel } from "./RightPanel";
 
 /** The main pane's title and context: the chat, or the workspace, or Home. */
 function useMainPaneTitle(): { title: string; context?: string } {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   const workspaces = useWorkspacesStore((s) => s.workspaces);
   const chats = useWorkspacesStore((s) => s.chatsByWorkspace);
   if (entry.view === "home") return { title: "Home" };

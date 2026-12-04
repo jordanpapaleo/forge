@@ -13,7 +13,7 @@ import { useSettingsStore } from "./store/settings";
 import { maybeOpenSetup } from "./store/setup";
 import { useThemeStore } from "./store/theme";
 import { reportError } from "./store/toast";
-import { useUIStore } from "./store/ui";
+import { type NavEntry, nav, useUIStore } from "./store/ui";
 import { listenForUpdateChecks } from "./store/updates";
 import { useWorkspacesStore } from "./store/workspaces";
 import { MainView } from "./views/MainView";
@@ -44,13 +44,15 @@ async function boot() {
   }
   useWorkspacesStore.setState({ expanded: { ...expanded, [first.id]: true } });
   const recent = chatsByWorkspace[first.id]?.[0];
-  useUIStore
-    .getState()
-    .navigate(
-      recent
-        ? { view: "chat", workspaceId: first.id, chatId: recent.id }
-        : { view: "workspace", workspaceId: first.id },
-    );
+  // Opening the first chat is where the app starts, not a step to go back from.
+  const start: NavEntry = recent
+    ? { view: "chat", workspaceId: first.id, chatId: recent.id }
+    : { view: "workspace", workspaceId: first.id };
+  if (nav.getState().entries.length === 1 && nav.getState().current.view === "home") {
+    nav.replace(start);
+  } else {
+    useUIStore.getState().navigate(start);
+  }
 }
 
 export default function App() {

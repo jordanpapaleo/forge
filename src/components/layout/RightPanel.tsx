@@ -17,7 +17,7 @@ import { chatBackend, chatStore, findChat, prOf, setChatPr } from "../../store/c
 import { dockFor, FORGE_TOOL_CONFIG, FORGE_TOOLS } from "../../store/dock";
 import { openPanel, useCurrentPanel } from "../../store/panel";
 import { reportError, useToastStore } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
+import { useNavEntry, useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { TodoTab } from "../panel/TodoTab";
 
@@ -25,7 +25,7 @@ const showInfo = (message: string) => useToastStore.getState().showToast(message
 
 /** "workspace · chat title" for the tab bar tooltip (W6.8). */
 function useScopeLabel(): string {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   const workspaces = useWorkspacesStore((s) => s.workspaces);
   const chats = useWorkspacesStore((s) => s.chatsByWorkspace);
   if (entry.view === "home") return "";
@@ -38,12 +38,10 @@ function useScopeLabel(): string {
 }
 
 export function RightPanel() {
-  const workspaceId = useUIStore((s) => {
-    const e = s.history[s.index];
+  const workspaceId = useNavEntry((e) => {
     return e.view === "home" ? null : e.workspaceId;
   });
-  const chatId = useUIStore((s) => {
-    const e = s.history[s.index];
+  const chatId = useNavEntry((e) => {
     return e.view === "chat" ? e.chatId : null;
   });
   const changes = useScopedQuery("changes", workspaceId, api.gitChanges);

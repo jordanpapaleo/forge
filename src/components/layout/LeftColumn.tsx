@@ -11,7 +11,7 @@ import type { WorkspaceView } from "../../bindings/WorkspaceView";
 import { api } from "../../lib/api";
 import { FORGE_LEFT_TOOLS, FORGE_TOOL_CONFIG, leftDock } from "../../store/dock";
 import { reportError } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
+import { useNavEntry, useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { ContextMenu } from "../menu/ContextMenu";
 import { ChatRow } from "./ChatRow";
@@ -26,7 +26,7 @@ export function folderCount(n: number) {
 
 /** The workspace the user is in, or the first one. */
 export function useCurrentWorkspaceId(): string | null {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   const first = useWorkspacesStore((s) => s.workspaces[0]?.id ?? null);
   return entry.view === "home" ? first : entry.workspaceId;
 }

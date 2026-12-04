@@ -178,7 +178,7 @@ function WorkspaceStep({
         <span className="font-medium">Name</span>
         <input
           aria-label="Workspace name"
-          className="input input-sm"
+          className="input input-sm w-full"
           placeholder="my-app"
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -311,7 +311,7 @@ export function SetupView() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-base-100 p-6">
-      <div className="flex w-[640px] max-w-full flex-col gap-5">
+      <div className="flex w-full flex-col gap-5">
         <div className="flex items-start justify-between">
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-semibold">Welcome to Forge</h1>

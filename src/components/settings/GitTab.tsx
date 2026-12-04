@@ -7,7 +7,7 @@ import type { GhStatus } from "../../bindings/GhStatus";
 import { api } from "../../lib/api";
 import { openTerminalTab } from "../../lib/terminal";
 import { reportError } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
+import { useNavEntry, useUIStore } from "../../store/ui";
 
 function signingText(s: FolderChangesView["signing"]) {
   if (!s.enabled) return "Unsigned";
@@ -74,8 +74,7 @@ function FolderRow({ folder, workspaceId }: { folder: FolderChangesView; workspa
 }
 
 export function GitTab() {
-  const workspaceId = useUIStore((s) => {
-    const e = s.history[s.index];
+  const workspaceId = useNavEntry((e) => {
     return e.view === "home" ? null : e.workspaceId;
   });
   const [folders, setFolders] = useState<FolderChangesView[] | null>(null);

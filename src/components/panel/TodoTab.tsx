@@ -252,14 +252,14 @@ export function TodoTab({
         <div className="flex flex-col gap-2 px-3 pb-2">
           <input
             aria-label="Title"
-            className="input input-sm"
+            className="input input-sm w-full"
             placeholder="What needs doing"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
           <textarea
             aria-label="Detail"
-            className="textarea textarea-sm"
+            className="textarea textarea-sm w-full"
             placeholder="Details (optional)"
             value={detail}
             onChange={(e) => setDetail(e.target.value)}

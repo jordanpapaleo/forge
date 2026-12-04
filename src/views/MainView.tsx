@@ -1,5 +1,5 @@
 // The main area: what the current navigation entry points at.
-import { useUIStore } from "../store/ui";
+import { useNavEntry, useUIStore } from "../store/ui";
 import { useWorkspacesStore } from "../store/workspaces";
 
 function EmptyHome() {
@@ -7,7 +7,7 @@ function EmptyHome() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
       <p className="text-lg font-semibold">Start with a workspace</p>
-      <p className="max-w-sm text-sm text-muted">
+      <p className="text-sm text-muted">
         A workspace is one or more folders the agent can read and edit.
       </p>
       <button
@@ -22,7 +22,7 @@ function EmptyHome() {
 }
 
 export function MainView({ chatView }: { chatView?: (chatId: string) => React.ReactNode }) {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   const hasWorkspaces = useWorkspacesStore((s) => s.workspaces.length > 0);
   if (entry.view === "chat") {
     return chatView ? (

@@ -4,11 +4,10 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { api } from "../lib/api";
 import { emitRefresh } from "../lib/scoped-query";
-import { useUIStore } from "../store/ui";
+import { useNavEntry } from "../store/ui";
 
 export function useWorkspaceWatch() {
-  const workspaceId = useUIStore((s) => {
-    const e = s.history[s.index];
+  const workspaceId = useNavEntry((e) => {
     return e.view === "home" ? null : e.workspaceId;
   });
 

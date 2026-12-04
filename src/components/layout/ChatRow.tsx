@@ -8,7 +8,7 @@ import { useState } from "react";
 import { relativeTime } from "../../lib/relative-time";
 import { prOf } from "../../store/chats";
 import { reportError } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
+import { useNavEntry, useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { ContextMenu } from "../menu/ContextMenu";
 import { InlineRename } from "../menu/InlineRename";
@@ -24,8 +24,7 @@ export function ChatStatusBadge({ chat }: { chat: Chat }) {
 }
 
 export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
-  const active = useUIStore((s) => {
-    const e = s.history[s.index];
+  const active = useNavEntry((e) => {
     return e.view === "chat" && e.chatId === chat.id;
   });
   const navigate = useUIStore((s) => s.navigate);

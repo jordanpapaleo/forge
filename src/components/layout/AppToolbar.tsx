@@ -2,6 +2,7 @@
 // Layout and controls match Helm's and Judgement's AppToolbar.
 import { Icon } from "@iconify/react";
 import {
+  HistoryButtons,
   IconButton,
   PanelToggle,
   StatusPill,
@@ -14,11 +15,11 @@ import { useScopedQuery } from "../../lib/scoped-query";
 import { forgeLayout } from "../../store/layout";
 import { useCurrentPanel, usePanelStore } from "../../store/panel";
 import { reportError } from "../../store/toast";
-import { useUIStore } from "../../store/ui";
+import { nav, useNavEntry, useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 
 function Breadcrumb() {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   const workspaces = useWorkspacesStore((s) => s.workspaces);
   const chats = useWorkspacesStore((s) => s.chatsByWorkspace);
   if (entry.view === "home") return null;
@@ -48,7 +49,7 @@ function Breadcrumb() {
  * Settings › Git to sign in).
  */
 function GitHubPill() {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   const workspaceId = entry.view === "home" ? null : entry.workspaceId;
   const folderId = useWorkspacesStore(
     (s) => s.workspaces.find((w) => w.id === workspaceId)?.folders[0]?.id ?? null,
@@ -91,7 +92,7 @@ function GitHubPill() {
 
 /** The workspace's project notes (a Helm project or any folder): reveals it. */
 function NotesPill() {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   const workspaceId = entry.view === "home" ? null : entry.workspaceId;
   const notes = useWorkspacesStore(
     (s) => s.workspaces.find((w) => w.id === workspaceId)?.notes ?? null,
@@ -115,7 +116,7 @@ function NotesPill() {
 }
 
 function OpenInVsCode() {
-  const entry = useUIStore((s) => s.history[s.index]);
+  const entry = useNavEntry((e) => e);
   if (entry.view === "home") return null;
   const workspaceId = entry.workspaceId;
   return (
@@ -131,10 +132,6 @@ function OpenInVsCode() {
 }
 
 export function AppToolbar({ trailing }: { trailing?: React.ReactNode }) {
-  const canGoBack = useUIStore((s) => s.index > 0);
-  const canGoForward = useUIStore((s) => s.index < s.history.length - 1);
-  const goBack = useUIStore((s) => s.goBack);
-  const goForward = useUIStore((s) => s.goForward);
   const closeFlyout = useUIStore((s) => s.closeFlyout);
   const layout = usePanelLayout(forgeLayout);
   const { open: rightOpen, workspaceKey } = useCurrentPanel();
@@ -149,12 +146,7 @@ export function AppToolbar({ trailing }: { trailing?: React.ReactNode }) {
         }}
         className="mr-1"
       />
-      <IconButton label="Back" title="Back (⌘←)" disabled={!canGoBack} onClick={goBack}>
-        <Icon icon="uil:arrow-left" width={22} height={22} aria-hidden="true" />
-      </IconButton>
-      <IconButton label="Forward" title="Forward (⌘→)" disabled={!canGoForward} onClick={goForward}>
-        <Icon icon="uil:arrow-right" width={22} height={22} aria-hidden="true" />
-      </IconButton>
+      <HistoryButtons history={nav} iconSize={22} />
       <Toolbar.DragRegion>
         <Breadcrumb />
       </Toolbar.DragRegion>
