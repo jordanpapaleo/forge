@@ -102,7 +102,12 @@ it("the left panel is a Dock: the locked Forge header above Workspaces", () => {
   expect(workspaces.closest("[data-vt-no-drop]")).toBeNull();
   expect(within(panel).queryByRole("button", { name: "Close Forge" })).not.toBeInTheDocument();
   expect(within(panel).getByRole("button", { name: "Close Workspaces" })).toBeInTheDocument();
-  expect(within(workspaces).getByRole("button", { name: "New workspace" })).toBeInTheDocument();
+  // New workspace is a window-header action (outside the nav body), and the header window has none.
+  expect(within(panel).getAllByRole("button", { name: "New workspace" })).toHaveLength(1);
+  expect(
+    within(workspaces).queryByRole("button", { name: "New workspace" }),
+  ).not.toBeInTheDocument();
+  expect(within(header).queryByRole("button", { name: "New workspace" })).not.toBeInTheDocument();
   // Settings is in the panel footer, not in the closable window.
   expect(within(workspaces).queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   expect(within(panel).getByRole("button", { name: "Settings" })).toBeInTheDocument();

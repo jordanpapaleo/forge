@@ -10,7 +10,7 @@ beforeEach(() => {
   useWorkspacesStore.setState({ workspaces: [], chatsByWorkspace: {}, expanded: {} });
 });
 
-it("empty state shows the brand, actions and only + New workspace", async () => {
+it("empty state shows the brand, actions and only the New workspace action", async () => {
   render(<LeftColumn />);
   expect(screen.getByText("Forge")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /New chat/ })).toBeInTheDocument();

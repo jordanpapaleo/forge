@@ -1,21 +1,41 @@
+import { getTypography, setTypography, TYPOGRAPHY_KEY } from "@jordanpapaleo/voltron-ui";
 import {
   getTerminalSettings,
   setTerminalSettings,
   TERMINAL_SETTINGS_KEY,
 } from "@jordanpapaleo/voltron-ui/terminal";
-import { backend, handle } from "../test/backend";
+import { handle } from "../test/backend";
 import { useSettingsStore } from "./settings";
 
-beforeEach(() => useSettingsStore.setState({ chatTextSize: 14 }));
+describe("the old chat text size becomes the shared Typography font size, once", () => {
+  it("is copied when Typography has nothing saved", async () => {
+    handle("settings_get", ({ key }) => (key === "chatTextSize" ? "16" : null));
+    await useSettingsStore.getState().load();
+    expect(JSON.parse(localStorage.getItem(TYPOGRAPHY_KEY) ?? "null")).toEqual({ fontSize: 16 });
+    expect(getTypography().fontSize).toBe(16);
+    expect(document.documentElement.style.getPropertyValue("--vt-font-size")).toBe("16px");
+  });
 
-it("load reads saved values and ignores bad ones", async () => {
-  const saved: Record<string, string> = { chatTextSize: "abc" };
-  handle("settings_get", ({ key }) => saved[key as string] ?? null);
-  await useSettingsStore.getState().load();
-  expect(useSettingsStore.getState().chatTextSize).toBe(14);
-  saved.chatTextSize = "16";
-  await useSettingsStore.getState().load();
-  expect(useSettingsStore.getState().chatTextSize).toBe(16);
+  it("is not copied again once the user changed Typography", async () => {
+    handle("settings_get", ({ key }) => (key === "chatTextSize" ? "16" : null));
+    await useSettingsStore.getState().load();
+    setTypography({ fontSize: 20 });
+    await useSettingsStore.getState().load();
+    expect(getTypography().fontSize).toBe(20);
+  });
+
+  it("is not copied over a saved Typography, even an empty one (after Restore Defaults)", async () => {
+    localStorage.setItem(TYPOGRAPHY_KEY, "{}");
+    handle("settings_get", ({ key }) => (key === "chatTextSize" ? "16" : null));
+    await useSettingsStore.getState().load();
+    expect(localStorage.getItem(TYPOGRAPHY_KEY)).toBe("{}");
+  });
+
+  it("ignores a missing or bad old value", async () => {
+    handle("settings_get", ({ key }) => (key === "chatTextSize" ? "abc" : null));
+    await useSettingsStore.getState().load();
+    expect(localStorage.getItem(TYPOGRAPHY_KEY)).toBeNull();
+  });
 });
 
 describe("the terminal's font and size move to the Terminal tool's settings", () => {
@@ -40,24 +60,6 @@ describe("the terminal's font and size move to the Terminal tool's settings", ()
       fontSize: 13,
     });
   });
-});
-
-it("chat text size clamps to 12–18 and is saved", async () => {
-  handle("settings_set", () => null);
-  await useSettingsStore.getState().setChatTextSize(30);
-  expect(useSettingsStore.getState().chatTextSize).toBe(18);
-  await useSettingsStore.getState().setChatTextSize(2);
-  expect(useSettingsStore.getState().chatTextSize).toBe(12);
-  expect(backend.calls.at(-1)).toEqual({
-    cmd: "settings_set",
-    args: { key: "chatTextSize", value: "12" },
-  });
-});
-
-it("applies the chat size as a CSS variable", async () => {
-  handle("settings_set", () => null);
-  await useSettingsStore.getState().setChatTextSize(15);
-  expect(document.documentElement.style.getPropertyValue("--chat-font-size")).toBe("15px");
 });
 
 it("the default model loads, and a pre-v0.3 defaultRuntime=codex maps to OpenAI's default", async () => {

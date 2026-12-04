@@ -138,6 +138,6 @@ it("Settings has the Chat tool's Models and the Terminal tool's Terminal section
   await userEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
   expect(dialog.getByRole("slider", { name: "Text size" })).toBeInTheDocument();
   await userEvent.click(dialog.getByRole("tab", { name: "Typography" }));
-  expect(dialog.getByRole("slider", { name: "Chat text size" })).toBeInTheDocument();
+  expect(dialog.getByRole("slider", { name: "Font size" })).toBeInTheDocument();
   expect(dialog.queryByRole("slider", { name: "Terminal text size" })).not.toBeInTheDocument();
 });

@@ -126,7 +126,7 @@ export function IconRail() {
         title="New workspace"
         onClick={() => setNewWorkspaceOpen(true)}
       >
-        <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
+        <Icon icon="uil:folder-plus" className="h-4 w-4" aria-hidden="true" />
       </button>
       <Rail.Spacer />
       <IconButton

@@ -17,3 +17,8 @@ body,
 .border-subtle {
   border-color: var(--color-border);
 }
+
+/* The chat's text follows the shared Typography font size (Settings › Typography). */
+:root {
+  --chat-font-size: var(--vt-font-size, 14px);
+}

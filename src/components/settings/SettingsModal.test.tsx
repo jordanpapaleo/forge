@@ -19,17 +19,17 @@ it("is a dialog titled Settings that closes with ×", async () => {
   expect(useUIStore.getState().settingsOpen).toBe(false);
 });
 
-it("has the tools' sections, then Forge's, and arrow keys move between them", async () => {
+it("has the common sections in the shared order, then Forge's, and arrow keys move between them", async () => {
   render(<SettingsModal />);
   const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
   expect(tabs).toEqual([
+    "General",
+    "Typography",
+    "Themes",
     "Models",
     "Terminal",
     "Git",
     "Integrations",
-    "Typography",
-    "Themes",
-    "General",
   ]);
   await userEvent.click(screen.getByRole("tab", { name: "Typography" }));
   await userEvent.keyboard("{ArrowRight}");
@@ -40,19 +40,17 @@ it("themes tab marks the selected theme and previews on click", async () => {
   useThemeStore.setState({ themeId: "dark" });
   render(<SettingsModal />);
   await userEvent.click(screen.getByRole("tab", { name: "Themes" }));
-  expect(
-    screen.getByText("Shared with Helm and Judgement — pick one and all three match."),
-  ).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
   await userEvent.click(screen.getByRole("radio", { name: "Nord" }));
   expect(useThemeStore.getState().themeId).toBe("nord");
   expect(document.documentElement.getAttribute("data-theme")).toBe("nord");
 });
 
-it("typography tab has a 12–18 chat text slider", async () => {
+it("Typography is the shared section: font, size, line height, restore", async () => {
   render(<SettingsModal />);
   await userEvent.click(screen.getByRole("tab", { name: "Typography" }));
-  const slider = screen.getByRole("slider", { name: "Chat text size" });
-  expect(slider).toHaveAttribute("min", "12");
-  expect(slider).toHaveAttribute("max", "18");
+  expect(screen.getByRole("slider", { name: "Font size" })).toBeInTheDocument();
+  expect(screen.getByRole("slider", { name: "Line height" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restore Defaults" })).toBeInTheDocument();
+  expect(screen.queryByRole("slider", { name: "Chat text size" })).not.toBeInTheDocument();
 });

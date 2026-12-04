@@ -15,7 +15,6 @@ import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { ContextMenu } from "../menu/ContextMenu";
 import { ChatRow } from "./ChatRow";
-import { AnvilMark } from "./PanelIcons";
 
 export function basename(path: string) {
   return path.split("/").filter(Boolean).pop() ?? path;
@@ -213,7 +212,19 @@ export function LeftHeader() {
   return (
     <Nav label="Forge">
       <Nav.Header>
-        <Nav.Title icon={<AnvilMark />}>Forge</Nav.Title>
+        <Nav.Title
+          icon={
+            <img
+              src="/app-icon.png"
+              alt=""
+              width={24}
+              height={24}
+              className="h-6 w-6 shrink-0 rounded-md"
+            />
+          }
+        >
+          Forge
+        </Nav.Title>
         <Nav.Row
           icon={<Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />}
           trailing={<kbd className="text-[11px] text-muted">⌘N</kbd>}
@@ -241,24 +252,24 @@ export function LeftHeader() {
 /** The Workspaces window: each workspace with its folders and chats. The window label names it. */
 export function WorkspacesTool() {
   const workspaces = useWorkspacesStore((s) => s.workspaces);
-  const setNewWorkspaceOpen = useUIStore((s) => s.setNewWorkspaceOpen);
   return (
     <Nav label="Workspaces">
       <Nav.Body>
-        <Nav.Section
-          title=""
-          action={
-            <IconButton label="New workspace" size="sm" onClick={() => setNewWorkspaceOpen(true)}>
-              <Icon icon="uil:plus" className="h-4 w-4" aria-hidden="true" />
-            </IconButton>
-          }
-        >
-          {workspaces.map((w) => (
-            <WorkspaceNode key={w.id} workspace={w} />
-          ))}
-        </Nav.Section>
+        {workspaces.map((w) => (
+          <WorkspaceNode key={w.id} workspace={w} />
+        ))}
       </Nav.Body>
     </Nav>
+  );
+}
+
+/** Window-header action: opens the New Workspace dialog. Folder-plus, not "+" (that adds a tool). */
+function NewWorkspaceAction() {
+  const setNewWorkspaceOpen = useUIStore((s) => s.setNewWorkspaceOpen);
+  return (
+    <IconButton label="New workspace" size="sm" onClick={() => setNewWorkspaceOpen(true)}>
+      <Icon icon="uil:folder-plus" className="h-4 w-4" aria-hidden="true" />
+    </IconButton>
   );
 }
 
@@ -270,7 +281,10 @@ export function LeftColumn() {
     <div className="flex h-full min-w-0 flex-col p-1">
       <Dock dock={leftDock} tools={LEFT_TOOLS} compact>
         {(tab) => (
-          <Dock.Tab title={label(tab.tool)}>
+          <Dock.Tab
+            title={label(tab.tool)}
+            actions={tab.tool === "header" ? undefined : <NewWorkspaceAction />}
+          >
             {tab.tool === "header" ? <LeftHeader /> : <WorkspacesTool />}
           </Dock.Tab>
         )}

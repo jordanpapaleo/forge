@@ -1,9 +1,12 @@
 /**
  * App settings, saved in the SQLite settings table: the model new chats start
- * on, and the chat text size (applied as a CSS variable on :root). The
+ * on. The chat text size is the shared Typography font size now (Settings ›
+ * Typography); Forge's old saved value is copied there once. The
  * terminal's font and size are the Terminal tool's own settings now
  * (Settings › Terminal); Forge's saved values are copied there once.
  */
+
+import { setTypography, TYPOGRAPHY_FONT_SIZE, TYPOGRAPHY_KEY } from "@jordanpapaleo/voltron-ui";
 import { CLAUDE_DEFAULT, choiceKey, parseChoice } from "@jordanpapaleo/voltron-ui/chat";
 import {
   setTerminalSettings,
@@ -14,12 +17,20 @@ import {
 import { create } from "zustand";
 import { api } from "../lib/api";
 
-export const CHAT_SIZE = { min: 12, max: 18, initial: 14 };
+const CHAT_SIZE = { min: 12, max: 18, initial: 14 };
 
 const clamp = (v: number, b: { min: number; max: number }) => Math.max(b.min, Math.min(b.max, v));
 
-function apply(s: { chatTextSize: number }) {
-  document.documentElement.style.setProperty("--chat-font-size", `${s.chatTextSize}px`);
+/**
+ * Forge's old "Chat text size" becomes the shared Typography font size, once:
+ * only when Typography has nothing saved yet. (The library's own `migrateFrom`
+ * is synchronous; this value lives in the async settings store.)
+ */
+function copyChatTextSizeOnce(raw: string | null) {
+  if (localStorage.getItem(TYPOGRAPHY_KEY) !== null) return;
+  const n = Number(raw);
+  if (raw === null || raw === "" || !Number.isFinite(n)) return;
+  setTypography({ fontSize: clamp(n, TYPOGRAPHY_FONT_SIZE) });
 }
 
 /**
@@ -40,9 +51,7 @@ interface SettingsStore {
   /** The model new chats start on, as a choice key (`runtime|model|connection`). */
   defaultModel: string;
   setDefaultModel: (key: string) => Promise<void>;
-  chatTextSize: number;
   load: () => Promise<void>;
-  setChatTextSize: (px: number) => Promise<void>;
 }
 
 function parseSize(raw: string | null, b: typeof CHAT_SIZE) {
@@ -50,16 +59,14 @@ function parseSize(raw: string | null, b: typeof CHAT_SIZE) {
   return raw !== null && Number.isFinite(n) ? clamp(n, b) : b.initial;
 }
 
-export const useSettingsStore = create<SettingsStore>((set, get) => {
+export const useSettingsStore = create<SettingsStore>((set) => {
   const save = async (patch: Partial<SettingsStore>, key: string, value: string) => {
     set(patch);
-    apply(get());
     await api.settingsSet(key, value);
   };
   return {
     defaultModel: choiceKey(CLAUDE_DEFAULT),
     setDefaultModel: (key) => save({ defaultModel: key }, "defaultModel", key),
-    chatTextSize: CHAT_SIZE.initial,
     load: async () => {
       const [chat, mono, terminal, model, runtime] = await Promise.all([
         api.settingsGet("chatTextSize"),
@@ -70,13 +77,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => {
       ]);
       // Before v0.3, only the agent was saved (`defaultRuntime`).
       const choice = parseChoice(model) ?? parseChoice(runtime) ?? CLAUDE_DEFAULT;
-      set({ defaultModel: choiceKey(choice), chatTextSize: parseSize(chat, CHAT_SIZE) });
-      apply(get());
+      set({ defaultModel: choiceKey(choice) });
+      copyChatTextSizeOnce(chat);
       copyTerminalSettingsOnce(mono, terminal);
-    },
-    setChatTextSize: (px) => {
-      const v = clamp(px, CHAT_SIZE);
-      return save({ chatTextSize: v }, "chatTextSize", String(v));
     },
   };
 });
