@@ -12,8 +12,42 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   // voltronDevReload: reload when the linked Voltron UI stylesheet changes (dev only).
   plugins: [react(), tailwindcss(), voltronDevReload()],
-  // Voltron UI is linked from ../voltron-ui during development; use one React.
-  resolve: { dedupe: ["react", "react-dom", "@tauri-apps/api"] },
+  // Voltron UI is linked from ../voltron-ui during development; use one React,
+  // and one TipTap/ProseMirror for the Editor's markdown files (the library's
+  // `markdown` entry; its packages are peers installed here).
+  resolve: {
+    dedupe: [
+      "react",
+      "react-dom",
+      "@tauri-apps/api",
+      "@tiptap/core",
+      "@tiptap/pm",
+      "@tiptap/react",
+      "@tiptap/starter-kit",
+      "@tiptap/extension-code-block-lowlight",
+      "@tiptap/extension-highlight",
+      "@tiptap/extension-image",
+      "@tiptap/extension-paragraph",
+      "@tiptap/extension-placeholder",
+      "@tiptap/extension-table",
+      "@tiptap/extension-table-cell",
+      "@tiptap/extension-table-header",
+      "@tiptap/extension-table-row",
+      "@tiptap/extension-task-item",
+      "@tiptap/extension-task-list",
+      "tiptap-markdown",
+      "markdown-it",
+      "markdown-it-task-lists",
+      "lowlight",
+      "mermaid",
+      "dompurify",
+      "prosemirror-model",
+      "prosemirror-state",
+      "prosemirror-view",
+      "prosemirror-transform",
+      "prosemirror-markdown",
+    ],
+  },
 
   // Tauri expects a fixed port and must see Rust errors.
   clearScreen: false,

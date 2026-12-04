@@ -26,10 +26,12 @@ export const FORGE_LEFT_TOOLS: DockTool[] = [
 
 /**
  * Which tools may go in which region, in "+" order. Every right-panel tool is
- * Voltron's (Chat, To do, Terminal, Files, Editor, Usage, Changes, PR).
+ * Voltron's (Chat, To do, Terminal, Files, Editor, Usage, Changes, PR). The
+ * center holds the current view (pinned, see ./center) and Terminal.
  */
 export const FORGE_TOOL_CONFIG: ToolConfig = {
   left: ["header", "workspaces"],
+  center: ["current", "terminal"],
   right: ["chat", "todo", "terminal", "files", "editor", "usage", "changes", "pr"],
 };
 

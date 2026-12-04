@@ -1,10 +1,13 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { centerDockFor, centerDocks } from "../../store/center";
 import { leftDock } from "../../store/dock";
 import { forgeLayout } from "../../store/layout";
 import { NO_WORKSPACE, usePanelStore } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
+import { callsOf } from "../../test/backend";
+import { chat, workspace } from "../../test/fixtures";
 import { AppShell } from "./AppShell";
 
 function setWidth(w: number) {
@@ -19,6 +22,7 @@ beforeEach(() => {
   forgeLayout.setOpen("left", true);
   forgeLayout.resize("left", 264);
   usePanelStore.setState({ byWorkspace: {} });
+  centerDocks.clear();
   leftDock.openTool({ id: "workspaces" });
 });
 
@@ -129,15 +133,96 @@ it("Settings stays reachable after closing the Workspaces window, and in the rai
   expect(useUIStore.getState().settingsOpen).toBe(true);
 });
 
-it("shows the main area as one pane titled after the current screen, with its actions off", () => {
-  setWidth(1440);
-  render(<AppShell>main</AppShell>);
-  const pane = screen.getByRole("region", { name: "Home" });
-  expect(within(pane).getByText("main")).toBeInTheDocument();
-  // Hidden, not disabled: the main panel header keeps its title and no controls.
-  expect(within(pane.querySelector("header") as HTMLElement).queryAllByRole("button")).toHaveLength(
-    0,
-  );
+describe("the main area is a Dock", () => {
+  const center = () => document.querySelector("main") as HTMLElement;
+  const centerButtons = () =>
+    within(center())
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label"));
+
+  it("shows the current screen as its one tab, with only + in the header", () => {
+    setWidth(1440);
+    render(<AppShell>main</AppShell>);
+    const pane = within(center()).getByRole("region", { name: "Home" });
+    expect(within(pane).getByRole("tab", { name: "Home" })).toBeInTheDocument();
+    expect(within(center()).getByText("main")).toBeInTheDocument();
+    // Hidden, not disabled: nothing to close, split, expand or move yet.
+    expect(centerButtons()).toEqual(["Add tool"]);
+  });
+
+  it("titles the tab after the selected chat", () => {
+    setWidth(1440);
+    useWorkspacesStore.setState({
+      workspaces: [workspace()],
+      chatsByWorkspace: { w1: [chat()] },
+    });
+    useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+    render(<AppShell>main</AppShell>);
+    expect(within(center()).getByRole("tab", { name: "OAuth consent screen" })).toBeInTheDocument();
+  });
+
+  it("+ offers Terminal; a terminal brings close, and the chat tab still can't close", async () => {
+    setWidth(1440);
+    render(<AppShell>main</AppShell>);
+    await userEvent.click(within(center()).getByRole("button", { name: "Add tool" }));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Terminal"]);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Terminal" }));
+    expect(within(center()).getAllByRole("tab")).toHaveLength(2);
+    const names = centerButtons();
+    expect(names).toEqual(expect.arrayContaining(["Close Terminal", "Close group", "Split right"]));
+    expect(names).not.toContain("Close Home");
+    await userEvent.click(within(center()).getByRole("button", { name: "Close group" }));
+    expect(
+      within(center())
+        .getAllByRole("tab")
+        .map((t) => t.textContent),
+    ).toEqual(["Home"]);
+    expect(centerButtons()).toEqual(["Add tool"]);
+  });
+
+  it("selecting a chat brings the chat tab back to the front", async () => {
+    setWidth(1440);
+    useWorkspacesStore.setState({
+      workspaces: [workspace()],
+      chatsByWorkspace: { w1: [chat(), chat({ id: "c2", title: "Second" })] },
+    });
+    useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+    centerDockFor("w1").openTool({ id: "terminal", multiple: true });
+    render(<AppShell>main</AppShell>);
+    // Opening the app (or the workspace) shows the chat first.
+    expect(within(center()).getByRole("tab", { name: "OAuth consent screen" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await userEvent.click(within(center()).getByRole("tab", { name: "Terminal" }));
+    expect(within(center()).getByRole("tab", { name: "Terminal" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    act(() => useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c2" }));
+    expect(within(center()).getByRole("tab", { name: "Second" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("a workspace's saved terminals start only once that workspace is shown", async () => {
+    setWidth(1440);
+    useWorkspacesStore.setState({
+      workspaces: [workspace(), workspace({ id: "w2", name: "other" })],
+      chatsByWorkspace: { w1: [], w2: [] },
+    });
+    useUIStore.getState().navigate({ view: "workspace", workspaceId: "w1" });
+    centerDockFor("w2").openTool({ id: "terminal", multiple: true });
+    usePanelStore.getState().setOpen("w1", false);
+    usePanelStore.getState().setOpen("w2", false);
+    render(<AppShell>main</AppShell>);
+    const opens = () => callsOf("plugin:voltron-terminal|open");
+    expect(opens()).toHaveLength(0);
+    act(() => useUIStore.getState().navigate({ view: "workspace", workspaceId: "w2" }));
+    expect(within(center()).getByRole("tab", { name: "Terminal" })).toBeInTheDocument();
+    await waitFor(() => expect(opens()).toHaveLength(1));
+  });
 });
 
 it("shows a side panel narrower when the main area would drop below 320px, keeping its saved width", () => {

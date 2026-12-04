@@ -10,13 +10,16 @@ import { useWorkspacesStore } from "../../store/workspaces";
 import { ChatRow } from "./ChatRow";
 import { basename, folderCount, useCurrentWorkspaceId } from "./LeftColumn";
 
+/** Stable empty list, so a workspace with no chats loaded doesn't re-render forever. */
+const NO_CHATS: never[] = [];
+
 export function monogram(name: string) {
   const letters = name.replace(/[^a-z0-9]/gi, "");
   return (letters.slice(0, 2) || "?").toUpperCase();
 }
 
 function RailFlyout({ workspace }: { workspace: WorkspaceView }) {
-  const chats = useWorkspacesStore((s) => s.chatsByWorkspace[workspace.id] ?? []);
+  const chats = useWorkspacesStore((s) => s.chatsByWorkspace[workspace.id] ?? NO_CHATS);
   const createChat = useWorkspacesStore((s) => s.createChat);
   const closeFlyout = useUIStore((s) => s.closeFlyout);
   return (

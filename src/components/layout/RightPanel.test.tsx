@@ -1,5 +1,5 @@
 import { ask } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 // The linked library's own CodeMirror (one copy, so its views are found).
@@ -298,7 +298,7 @@ describe("library tools", () => {
     handle("git_changes", ({ workspaceId }) => (workspaceId === "w1" ? changed : []));
     handle("files_list", ({ folderId, dir }) =>
       folderId === "f1" && !dir
-        ? [{ name: "README.md", relPath: "README.md", isDir: false, ignored: false }]
+        ? [{ name: "README.txt", relPath: "README.txt", isDir: false, ignored: false }]
         : [],
     );
   });
@@ -307,7 +307,7 @@ describe("library tools", () => {
     it("shows the current workspace's folders on Forge's backend", async () => {
       open("files");
       render(<RightPanel />);
-      expect(await screen.findByRole("treeitem", { name: /README\.md/ })).toBeInTheDocument();
+      expect(await screen.findByRole("treeitem", { name: /README\.txt/ })).toBeInTheDocument();
       expect(screen.getByRole("tree", { name: "rfl-infra" })).toBeInTheDocument();
       expect(backend.calls).toContainEqual({
         cmd: "files_list",
@@ -331,20 +331,20 @@ describe("library tools", () => {
     it("Reveal in Finder uses the opener", async () => {
       open("files");
       render(<RightPanel />);
-      fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /README\.md/ }));
+      fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /README\.txt/ }));
       await userEvent.click(screen.getByRole("menuitem", { name: "Reveal in Finder" }));
-      expect(revealItemInDir).toHaveBeenCalledWith("/code/reno-fitness-lab/README.md");
+      expect(revealItemInDir).toHaveBeenCalledWith("/code/reno-fitness-lab/README.txt");
     });
 
     it("re-lists when the workspace is refreshed (new files appear)", async () => {
       open("files");
       render(<RightPanel />);
-      await screen.findByRole("treeitem", { name: /README\.md/ });
+      await screen.findByRole("treeitem", { name: /README\.txt/ });
       handle("files_list", ({ folderId, dir }) =>
         folderId === "f1" && !dir
           ? [
               { name: "NEW.md", relPath: "NEW.md", isDir: false, ignored: false },
-              { name: "README.md", relPath: "README.md", isDir: false, ignored: false },
+              { name: "README.txt", relPath: "README.txt", isDir: false, ignored: false },
             ]
           : [],
       );
@@ -352,7 +352,7 @@ describe("library tools", () => {
       expect(await screen.findByRole("treeitem", { name: /NEW\.md/ })).toBeInTheDocument();
     });
 
-    /** README.md on "disk", which tests change. */
+    /** README.txt on "disk", which tests change. */
     let disk: { text: string; version: string };
     beforeEach(() => {
       vi.mocked(ask).mockReset();
@@ -362,7 +362,7 @@ describe("library tools", () => {
       useConfirmClose();
       return null;
     }
-    /** Opens README.md in the Files editor and returns its CodeMirror view. */
+    /** Opens README.txt in the Files editor and returns its CodeMirror view. */
     async function openReadme() {
       disk = { text: "# Hi", version: "4-a" };
       handle("file_preview", () => ({
@@ -380,7 +380,7 @@ describe("library tools", () => {
           <CloseGuard />
         </>,
       );
-      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.md/ }));
+      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));
       return waitFor(() => {
         const dom = document.querySelector(".cm-editor");
         const view = dom && EditorView.findFromDOM(dom as HTMLElement);
@@ -390,6 +390,61 @@ describe("library tools", () => {
     }
     const typeInto = (editor: EditorView, text: string) =>
       act(() => editor.dispatch({ changes: { from: editor.state.doc.length, insert: text } }));
+
+    it("a markdown file opens rendered in the shared editor; ⌘S saves it, links use the opener", async () => {
+      handle("files_list", ({ folderId, dir }) =>
+        folderId === "f1" && !dir
+          ? [{ name: "GUIDE.md", relPath: "GUIDE.md", isDir: false, ignored: false }]
+          : [],
+      );
+      handle("file_preview", () => ({
+        text: "# Guide\n\nSee [docs](https://example.com).\n",
+        binary: false,
+        truncated: false,
+        lossy: false,
+        version: "1-a",
+      }));
+      handle("file_write", () => "2-b");
+      open("files");
+      render(<RightPanel />);
+      await userEvent.click(await screen.findByRole("treeitem", { name: /GUIDE\.md/ }));
+      const box = await screen.findByRole("textbox", { name: "GUIDE.md" }, { timeout: 4000 });
+      expect(box.querySelector("h1")).toHaveTextContent("Guide");
+      expect(screen.getByRole("button", { name: "Rich text" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(document.querySelector(".cm-editor")).toBeNull();
+
+      const anchor = box.querySelector("a");
+      if (!anchor) throw new Error("no link");
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+      act(() => {
+        anchor.dispatchEvent(click);
+      });
+      expect(click.defaultPrevented).toBe(true);
+      expect(vi.mocked(openUrl)).toHaveBeenCalledWith("https://example.com");
+
+      await userEvent.click(screen.getByRole("button", { name: "Markdown" }));
+      const source = await screen.findByRole("textbox", { name: "Markdown source" });
+      fireEvent.change(source, {
+        target: { value: "# Guide\n\nSee [docs](https://example.com).\nMore.\n" },
+      });
+      expect((await screen.findAllByLabelText("Unsaved changes")).length).toBeGreaterThan(0);
+      fireEvent.keyDown(source, { key: "s", metaKey: true });
+      await waitFor(() =>
+        expect(backend.calls).toContainEqual({
+          cmd: "file_write",
+          args: {
+            workspaceId: "w1",
+            folderId: "f1",
+            path: "GUIDE.md",
+            contents: "# Guide\n\nSee [docs](https://example.com).\nMore.\n",
+            expectedVersion: "1-a",
+          },
+        }),
+      );
+    });
 
     it("⌘S saves through file_write and refreshes the workspace", async () => {
       const editor = await openReadme();
@@ -402,7 +457,7 @@ describe("library tools", () => {
           args: {
             workspaceId: "w1",
             folderId: "f1",
-            path: "README.md",
+            path: "README.txt",
             contents: "# Hi!",
             expectedVersion: "4-a",
           },
@@ -432,7 +487,7 @@ describe("library tools", () => {
       fireEvent.keyDown(editor.contentDOM, { key: "s", metaKey: true });
       await waitFor(() => expect(callsOf("file_write")).toHaveLength(2));
       expect(ask).toHaveBeenCalledWith(
-        "README.md changed on disk since you opened it. Overwrite it with your version?",
+        "README.txt changed on disk since you opened it. Overwrite it with your version?",
         expect.objectContaining({ kind: "warning" }),
       );
       expect(callsOf("file_write")[1].args).toMatchObject({
@@ -451,7 +506,7 @@ describe("library tools", () => {
       act(() => useUIStore.getState().navigate({ view: "workspace", workspaceId: "w2" }));
       await waitFor(() =>
         expect(ask).toHaveBeenCalledWith(
-          "Discard unsaved changes to README.md?",
+          "Discard unsaved changes to README.txt?",
           expect.objectContaining({ kind: "warning" }),
         ),
       );
@@ -567,8 +622,8 @@ describe("library tools", () => {
         }),
       );
       render(<RightPanel />);
-      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.md/ }));
-      expect(await screen.findByRole("tab", { name: "README.md" })).toHaveAttribute(
+      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));
+      expect(await screen.findByRole("tab", { name: "README.txt" })).toHaveAttribute(
         "data-preview",
         "true",
       );
@@ -590,7 +645,7 @@ describe("library tools", () => {
       });
       open("files");
       render(<RightPanel />);
-      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.md/ }));
+      await userEvent.click(await screen.findByRole("treeitem", { name: /README\.txt/ }));
       expect(await screen.findByText(/Read-only: this folder is read-only/)).toBeInTheDocument();
     });
 

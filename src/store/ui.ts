@@ -6,6 +6,7 @@ import { createHistory, type HistoryState, useHistory } from "@jordanpapaleo/vol
 import { confirmDiscardUnsaved, unsavedFiles } from "@jordanpapaleo/voltron-ui/code";
 import { create } from "zustand";
 import { confirmDialog } from "../lib/confirm";
+import { showCurrentView } from "./center";
 
 export type NavEntry =
   | { view: "home" }
@@ -83,8 +84,13 @@ export const useUIStore = create<UIStore>((set, get) => ({
   current: () => nav.getState().current,
   canGoBack: () => nav.getState().canBack,
   canGoForward: () => nav.getState().canForward,
+  // Going somewhere (or re-selecting where you are) shows it in the center,
+  // in front of any terminal there.
   navigate: (entry) => {
-    nav.push(entry);
+    const moved = nav.push(entry);
+    if (moved || JSON.stringify(nav.getState().current) === JSON.stringify(entry)) {
+      showCurrentView();
+    }
   },
   goBack: () => {
     nav.back();

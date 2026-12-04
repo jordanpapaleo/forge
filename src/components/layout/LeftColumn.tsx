@@ -16,6 +16,9 @@ import { useWorkspacesStore } from "../../store/workspaces";
 import { ContextMenu } from "../menu/ContextMenu";
 import { ChatRow } from "./ChatRow";
 
+/** Stable empty list, so a workspace with no chats loaded doesn't re-render forever. */
+const NO_CHATS: never[] = [];
+
 export function basename(path: string) {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
@@ -108,7 +111,7 @@ function FolderChip({ folder, onlyFolder }: { folder: FolderView; onlyFolder: bo
 
 function WorkspaceNode({ workspace }: { workspace: WorkspaceView }) {
   const expanded = useWorkspacesStore((s) => !!s.expanded[workspace.id]);
-  const chats = useWorkspacesStore((s) => s.chatsByWorkspace[workspace.id] ?? []);
+  const chats = useWorkspacesStore((s) => s.chatsByWorkspace[workspace.id] ?? NO_CHATS);
   const toggle = useWorkspacesStore((s) => s.toggleExpanded);
   const deleteWorkspace = useWorkspacesStore((s) => s.deleteWorkspace);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);

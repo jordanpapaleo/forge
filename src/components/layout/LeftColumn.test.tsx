@@ -143,3 +143,11 @@ it("a workspace's right-click menu also offers New chat", async () => {
   await userEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
   expect(createChat).toHaveBeenCalledWith("w1");
 });
+
+it("a workspace whose chats haven't loaded yet renders without looping", () => {
+  // No entry in chatsByWorkspace for w1: the selector must fall back to a
+  // stable empty list, or the row re-renders forever.
+  useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: {} });
+  render(<LeftColumn />);
+  expect(screen.getByText(workspace().name)).toBeInTheDocument();
+});
