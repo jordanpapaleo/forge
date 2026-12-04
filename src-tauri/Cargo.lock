@@ -1121,6 +1121,7 @@ version = "0.4.0"
 dependencies = [
  "forge-core",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
  "tauri",
@@ -1129,19 +1130,19 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tauri-plugin-voltron-chat",
  "tauri-plugin-voltron-terminal",
+ "tempfile",
  "tokio",
+ "voltron-env",
 ]
 
 [[package]]
 name = "forge-core"
 version = "0.4.0"
 dependencies = [
- "base64 0.22.1",
  "chrono",
  "ignore",
- "imagesize",
- "keyring",
  "notify",
  "rusqlite",
  "serde",
@@ -1150,7 +1151,7 @@ dependencies = [
  "thiserror 2.0.21",
  "ts-rs",
  "ulid",
- "uuid",
+ "voltron-env",
 ]
 
 [[package]]
@@ -4471,6 +4472,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-voltron-chat"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "imagesize",
+ "keyring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
+ "ulid",
+ "uuid",
+ "voltron-env",
+]
+
+[[package]]
 name = "tauri-plugin-voltron-terminal"
 version = "0.1.0"
 dependencies = [
@@ -4479,6 +4499,7 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "ulid",
+ "voltron-env",
 ]
 
 [[package]]
@@ -5048,6 +5069,10 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "voltron-env"
+version = "0.1.0"
 
 [[package]]
 name = "vswhom"

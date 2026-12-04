@@ -1,20 +1,17 @@
 // Settings window: Voltron's SettingsDialog (sections on the left, content on
-// the right), with the shared theme picker and typography controls.
+// the right): the tools' own sections (Models, Terminal), then Forge's, with the
+// shared theme picker and typography controls.
 import { Icon } from "@iconify/react";
-import {
-  SettingRange,
-  SettingSelect,
-  SettingsDialog,
-  ThemePicker,
-} from "@jordanpapaleo/voltron-ui";
-import { CHAT_SIZE, MONO_FONTS, TERMINAL_SIZE, useSettingsStore } from "../../store/settings";
+import { SettingRange, SettingsDialog, ThemePicker } from "@jordanpapaleo/voltron-ui";
+import { useMemo } from "react";
+import { forgeToolSettings } from "../../lib/tool-settings";
+import { CHAT_SIZE, useSettingsStore } from "../../store/settings";
 import { useThemeStore } from "../../store/theme";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { GeneralTab } from "./GeneralTab";
 import { GitTab } from "./GitTab";
 import { IntegrationsTab } from "./IntegrationsTab";
-import { ModelsTab } from "./ModelsTab";
 
 const icon = (name: string) => <Icon icon={name} className="h-4 w-4" aria-hidden="true" />;
 
@@ -38,41 +35,30 @@ function TypographyTab() {
   const s = useSettingsStore();
   const onError = (e: unknown) => reportError("Couldn't save the setting", e);
   return (
-    <>
-      <SettingRange
-        label="Chat text size"
-        value={s.chatTextSize}
-        min={CHAT_SIZE.min}
-        max={CHAT_SIZE.max}
-        onChange={(v) => s.setChatTextSize(v).catch(onError)}
-      />
-      <SettingSelect
-        label="Code & terminal font"
-        value={s.monoFont}
-        options={[...MONO_FONTS]}
-        onChange={(v) => s.setMonoFont(v).catch(onError)}
-      />
-      <SettingRange
-        label="Terminal text size"
-        value={s.terminalTextSize}
-        min={TERMINAL_SIZE.min}
-        max={TERMINAL_SIZE.max}
-        onChange={(v) => s.setTerminalTextSize(v).catch(onError)}
-      />
-    </>
+    <SettingRange
+      label="Chat text size"
+      value={s.chatTextSize}
+      min={CHAT_SIZE.min}
+      max={CHAT_SIZE.max}
+      onChange={(v) => s.setChatTextSize(v).catch(onError)}
+    />
   );
 }
 
 export function SettingsModal() {
   const close = useUIStore((s) => s.closeSettings);
+  // The tools' own sections: Chat's Models, Terminal's Terminal.
+  const toolSections = useMemo(forgeToolSettings, []);
   return (
     <SettingsDialog
       onClose={close}
       defaultSection={useUIStore.getState().settingsTab ?? "typography"}
     >
-      <SettingsDialog.Section id="models" label="Models" icon={icon("uil:brackets-curly")}>
-        <ModelsTab />
-      </SettingsDialog.Section>
+      {toolSections.map((t) => (
+        <SettingsDialog.Section key={t.id} id={t.id} label={t.label} icon={t.icon}>
+          {t.render()}
+        </SettingsDialog.Section>
+      ))}
       <SettingsDialog.Section id="git" label="Git" icon={icon("uil:code-branch")}>
         <GitTab />
       </SettingsDialog.Section>

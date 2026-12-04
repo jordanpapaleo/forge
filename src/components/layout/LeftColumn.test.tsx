@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { chat, workspace } from "../../test/fixtures";
+import { chat, prChat, workspace } from "../../test/fixtures";
 import { LeftColumn } from "./LeftColumn";
 
 beforeEach(() => {
@@ -100,9 +100,9 @@ it("a chat with a PR shows its number colored by state", () => {
     workspaces: [workspace()],
     chatsByWorkspace: {
       w1: [
-        chat({ prNumber: 142, prUrl: "u", prState: "Open" }),
-        chat({ id: "c2", title: "Merged one", prNumber: 139, prUrl: "u", prState: "Merged" }),
-        chat({ id: "c3", title: "Draft one", prNumber: 137, prUrl: "u", prState: "Draft" }),
+        prChat({ prNumber: 142, prUrl: "u", prState: "Open" }),
+        prChat({ prNumber: 139, prUrl: "u", prState: "Merged" }, { id: "c2", title: "Merged one" }),
+        prChat({ prNumber: 137, prUrl: "u", prState: "Draft" }, { id: "c3", title: "Draft one" }),
       ],
     },
     expanded: { w1: true },

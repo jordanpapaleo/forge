@@ -12,7 +12,7 @@ import {
 } from "@jordanpapaleo/voltron-ui";
 import { usePanelStore } from "./panel";
 
-/** Forge's own tools (the right panel adds Voltron's Terminal, a Dev server and Agent). */
+/** Forge's own tools (the right panel adds Voltron's Chat and Terminal, a Dev server and Agent). */
 export const FORGE_TOOLS: DockTool[] = [
   { id: "todo", label: "To do" },
   { id: "files", label: "Files" },
@@ -24,7 +24,7 @@ export const FORGE_TOOLS: DockTool[] = [
 
 /** Which tools may go in which region, in "+" order. */
 export const FORGE_TOOL_CONFIG: ToolConfig = {
-  right: ["todo", "terminal", "dev", "agent", "files", "browser", "usage", "changes", "pr"],
+  right: ["chat", "todo", "terminal", "dev", "agent", "files", "browser", "usage", "changes", "pr"],
 };
 
 /** Created docks by workspace key (cleared by tests). */

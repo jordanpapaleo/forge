@@ -48,6 +48,7 @@ it("lists its tools under + in the configured order", async () => {
   // Each item's name is its first text span (a greyed item also shows why).
   const names = screen.getAllByRole("menuitem").map((m) => m.querySelector("span")?.textContent);
   expect(names).toEqual([
+    "Chat",
     "To do",
     "Terminal",
     "Dev server",
@@ -58,6 +59,21 @@ it("lists its tools under + in the configured order", async () => {
     "Changes",
     "PR",
   ]);
+});
+
+it("opens a new chat in the workspace from + › Chat", async () => {
+  terminalBackend();
+  let created: unknown;
+  handle("plugin:voltron-chat|chat_create", (args) => {
+    created = args;
+    return { ...chat(), id: "c2", title: "" };
+  });
+  render(<RightPanel />);
+  await userEvent.click(screen.getByRole("button", { name: "Add tool" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Chat" }));
+  await waitFor(() => expect(created).toBeTruthy());
+  expect(JSON.stringify(created)).toContain('"scope":"w1"');
+  expect(activeTool(dockFor("w1"))).toBe("chat");
 });
 
 it("starts on a shared Terminal in the workspace's main folder", async () => {

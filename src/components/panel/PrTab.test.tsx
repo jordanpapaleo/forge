@@ -12,11 +12,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
+import { findChat, prOf } from "../../store/chats";
 import { usePanelStore } from "../../store/panel";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { backend, handle } from "../../test/backend";
-import { chat, workspace } from "../../test/fixtures";
+import { backend, callsOf, chatCmd, handle, handleChat } from "../../test/backend";
+import { prChat, seedChats, workspace } from "../../test/fixtures";
 import { PrTab } from "./PrTab";
 
 const signedIn = {
@@ -63,10 +64,8 @@ beforeEach(() => {
   useUIStore.getState().reset();
   useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
   usePanelStore.setState({ byWorkspace: {} });
-  useWorkspacesStore.setState({
-    workspaces: [workspace()],
-    chatsByWorkspace: { w1: [chat({ prNumber: 142, prUrl: pr.url, prState: "Open" })] },
-  });
+  useWorkspacesStore.setState({ workspaces: [workspace()] });
+  seedChats(prChat({ prNumber: 142, prUrl: pr.url, prState: "Open" }));
   handle("gh_status", () => signedIn);
   handle("git_branch_info", () => branch);
   handle("gh_pr", () => pr);
@@ -74,7 +73,7 @@ beforeEach(() => {
     { number: 139, title: "Older", url: "u", state: "Merged", updatedAt: "x" },
   ]);
   handle("gh_review_comments", () => comments);
-  handle("chat_send", () => null);
+  handleChat("chat_send", () => null);
 });
 
 const renderTab = () => render(<PrTab workspace={workspace()} />);
@@ -135,33 +134,27 @@ it("shows the branch line, PR card, checks and review state", async () => {
 it("Send to agent puts a review comment into the chat", async () => {
   renderTab();
   await userEvent.click(await screen.findByRole("button", { name: "Send to agent" }));
-  const sent = backend.calls.find((c) => c.cmd === "chat_send");
+  const sent = callsOf(chatCmd("chat_send"))[0];
   expect(sent?.args).toMatchObject({
-    chatId: "c1",
+    id: "c1",
     text: "Address this review comment from sam on app/route.ts:12:\n\nUse the shared client",
   });
 });
 
 it("Send to agent uses the chat's own model and connection", async () => {
-  const ws = useWorkspacesStore.getState();
-  useWorkspacesStore.setState({
-    chatsByWorkspace: {
-      ...ws.chatsByWorkspace,
-      w1: (ws.chatsByWorkspace.w1 ?? []).map((c) =>
-        c.id === "c1" ? { ...c, model: "m1", connection: "gw" } : c,
-      ),
-    },
-  });
+  seedChats(
+    prChat({ prNumber: 142, prUrl: pr.url, prState: "Open" }, { model: "m1", connection: "gw" }),
+  );
   renderTab();
   await userEvent.click(await screen.findByRole("button", { name: "Send to agent" }));
-  const sent = backend.calls.find((c) => c.cmd === "chat_send");
-  expect(sent?.args.options).toEqual({ model: "m1", mode: "agent", connection: "gw" });
+  const sent = callsOf(chatCmd("chat_send"))[0];
+  expect(sent?.args.opts).toEqual({ model: "m1", mode: "agent", connection: "gw" });
 });
 
 it("failing checks can be sent to the agent", async () => {
   renderTab();
   await userEvent.click(await screen.findByRole("button", { name: "Ask agent to fix checks" }));
-  const sent = backend.calls.find((c) => c.cmd === "chat_send");
+  const sent = callsOf(chatCmd("chat_send"))[0];
   expect(sent?.args.text).toMatch(/lint.*https:\/\/ci\/2/s);
 });
 
@@ -225,16 +218,24 @@ it("a detached HEAD says so and offers no PR form", async () => {
 
 it("keeps the chat's PR badge in step with the PR's real state", async () => {
   handle("gh_pr", () => ({ ...pr, state: "Merged" }));
-  handle("chat_set_pr", () => null);
+  // chat_set_extra replaces `extra` whole: other keys are kept.
+  seedChats(
+    prChat(
+      { prNumber: 142, prUrl: pr.url, prState: "Open" },
+      { extra: { prNumber: 142, prUrl: pr.url, prState: "Open", note: "keep" } },
+    ),
+  );
+  handleChat("chat_set_extra", ({ extra }) => ({ ...findChat("c1"), extra }));
   renderTab();
   await screen.findByRole("region", { name: "Pull request #142" });
   await vi.waitFor(() =>
-    expect(backend.calls).toContainEqual({
-      cmd: "chat_set_pr",
-      args: { chatId: "c1", number: 142, url: pr.url, prState: "Merged" },
+    expect(callsOf(chatCmd("chat_set_extra"))[0]?.args).toEqual({
+      id: "c1",
+      extra: { prNumber: 142, prUrl: pr.url, prState: "Merged", note: "keep" },
     }),
   );
-  expect(useWorkspacesStore.getState().chatsByWorkspace.w1[0].prState).toBe("Merged");
+  await vi.waitFor(() => expect(prOf(findChat("c1"))?.state).toBe("Merged"));
+  expect(prOf(useWorkspacesStore.getState().chatsByWorkspace.w1[0])?.state).toBe("Merged");
 });
 
 it("switching folders resets the create form", async () => {

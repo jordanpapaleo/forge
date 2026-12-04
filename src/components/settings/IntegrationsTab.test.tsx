@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { backend, handle } from "../../test/backend";
+import { backend, chatCmd, handleChat } from "../../test/backend";
 import { IntegrationsTab } from "./IntegrationsTab";
 
 const config = {
@@ -16,7 +16,7 @@ const config = {
 };
 
 it("lists ~/.agents skills, sub-agents and commands with how each is loaded", async () => {
-  handle("agents_config", () => config);
+  handleChat("agents_config", () => config);
   render(<IntegrationsTab />);
   const section = await screen.findByRole("region", { name: "Your agent config" });
   expect(within(section).getByText("/Users/me/.agents")).toBeInTheDocument();
@@ -32,20 +32,20 @@ it("lists ~/.agents skills, sub-agents and commands with how each is loaded", as
 });
 
 it("Reload restarts idle chats and refreshes the list", async () => {
-  handle("agents_config", () => config);
-  handle("agents_reload", () => ({
+  handleChat("agents_config", () => config);
+  handleChat("agents_reload", () => ({
     ...config,
     skills: [...config.skills, { name: "brand-new", path: "/n", source: "Forge" }],
   }));
   render(<IntegrationsTab />);
   await screen.findByText("research-plan");
   await userEvent.click(screen.getByRole("button", { name: "Reload skills" }));
-  expect(backend.calls.some((c) => c.cmd === "agents_reload")).toBe(true);
+  expect(backend.calls.some((c) => c.cmd === chatCmd("agents_reload"))).toBe(true);
   expect(await screen.findByText("brand-new")).toBeInTheDocument();
 });
 
 it("explains when ~/.agents doesn't exist", async () => {
-  handle("agents_config", () => ({
+  handleChat("agents_config", () => ({
     ...config,
     exists: false,
     skills: [],

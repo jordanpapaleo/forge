@@ -238,10 +238,10 @@ mod tests {
                 notes: None,
             })
             .unwrap();
-        let chat = store.create_chat(&w.id, "c").unwrap();
+        // Chats live in Voltron's chat store; the To do list only keeps the id.
         let scope = Scope {
             workspace_id: w.id,
-            chat_id: Some(chat.id),
+            chat_id: Some("01CHAT".into()),
         };
         (dir, store, scope)
     }

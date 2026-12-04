@@ -1,10 +1,9 @@
 // Settings › Integrations: the user's ~/.agents config (skills, sub-agents,
 // commands, AGENTS.md) and how each reaches Claude Code. Helm, Judgement and
 // MCP servers arrive with the integrations plan.
+import type { AgentsConfig, AgentsItem as Item } from "@jordanpapaleo/voltron-ui/chat";
 import { useCallback, useEffect, useState } from "react";
-import type { AgentsConfig } from "../../bindings/AgentsConfig";
-import type { Item } from "../../bindings/Item";
-import { api } from "../../lib/api";
+import { chatBackend } from "../../store/chats";
 import { reportError, useToastStore } from "../../store/toast";
 
 function ItemList({ title, items }: { title: string; items: Item[] }) {
@@ -34,7 +33,7 @@ function AgentsConfigSection() {
   const [cfg, setCfg] = useState<AgentsConfig | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
-    api
+    chatBackend()
       .agentsConfig()
       .then(setCfg)
       .catch((e) => reportError("Couldn't read ~/.agents", e));
@@ -44,7 +43,7 @@ function AgentsConfigSection() {
   async function reload() {
     setBusy(true);
     try {
-      setCfg(await api.agentsReload());
+      setCfg(await chatBackend().agentsReload());
       useToastStore
         .getState()
         .showToast("Skills reloaded — chats pick them up on their next message", "info");

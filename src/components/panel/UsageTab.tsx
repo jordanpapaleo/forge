@@ -1,21 +1,20 @@
 // Usage: the chat's context window and token/cost totals, and Compact.
+import {
+  contextPercent,
+  formatCost,
+  formatTokens,
+  summarizeUsage,
+  type Turn,
+} from "@jordanpapaleo/voltron-ui/chat";
 import { useMemo } from "react";
-import { choiceFor } from "../../lib/choose";
-import { toSendOptions } from "../../lib/models";
-import type { Turn } from "../../lib/turns";
-import { contextPercent, formatCost, formatTokens, summarizeUsage } from "../../lib/usage";
-import { useChatStore } from "../../store/chat";
+import { sendOptionsFor } from "../../lib/choose";
+import { chatStore, useChatState } from "../../store/chats";
 import { reportError } from "../../store/toast";
-import { useWorkspacesStore } from "../../store/workspaces";
 
 /** Asks the chat's agent to summarize the conversation so far (`/compact`). */
 function compact(chatId: string) {
-  const chat = Object.values(useWorkspacesStore.getState().chatsByWorkspace)
-    .flat()
-    .find((c) => c.id === chatId);
-  useChatStore
-    .getState()
-    .send(chatId, "/compact", [], toSendOptions(choiceFor(chat, chat?.workspaceId ?? ""), "agent"))
+  chatStore()
+    .send(chatId, "/compact", [], sendOptionsFor(chatId, "agent"))
     .catch((e) => reportError("Couldn't compact the conversation", e));
 }
 
@@ -43,7 +42,7 @@ function Row({
 }
 
 export function UsageTab({ chatId }: { chatId: string }) {
-  const turns = useChatStore((s) => s.chats[chatId]?.turns ?? EMPTY);
+  const turns = useChatState(chatId)?.turns ?? EMPTY;
   const u = useMemo(() => summarizeUsage(turns), [turns]);
   if (!u) return <p className="p-4 text-[12px] text-muted">No turns yet</p>;
   const pct = contextPercent(u);

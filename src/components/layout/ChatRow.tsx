@@ -2,10 +2,11 @@
 // (Idle / Working / Needs attention) at the far right.
 // Right-click: Rename, Delete chat….
 import { StatusDot } from "@jordanpapaleo/voltron-ui";
+import type { Chat } from "@jordanpapaleo/voltron-ui/chat";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
-import type { Chat } from "../../bindings/Chat";
 import { relativeTime } from "../../lib/relative-time";
+import { prOf } from "../../store/chats";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -32,6 +33,7 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
   const deleteChat = useWorkspacesStore((s) => s.deleteChat);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const pr = prOf(chat);
 
   if (renaming) {
     return (
@@ -54,7 +56,7 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
         className="vt-nav-row"
         aria-current={active ? "page" : undefined}
         onClick={() => {
-          navigate({ view: "chat", workspaceId: chat.workspaceId, chatId: chat.id });
+          navigate({ view: "chat", workspaceId: chat.scope, chatId: chat.id });
           onOpen?.();
         }}
         onContextMenu={(e) => {
@@ -73,18 +75,18 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
             OpenAI
           </span>
         )}
-        {chat.prNumber !== null && (
+        {pr && (
           <span
-            title={`Pull request #${chat.prNumber} (${chat.prState ?? "open"})`}
+            title={`Pull request #${pr.number} (${pr.state ?? "open"})`}
             className={`shrink-0 font-mono text-[11px] ${
-              chat.prState === "Merged"
+              pr.state === "Merged"
                 ? "text-primary"
-                : chat.prState === "Draft" || chat.prState === "Closed"
+                : pr.state === "Draft" || pr.state === "Closed"
                   ? "text-muted"
                   : "text-success"
             }`}
           >
-            #{chat.prNumber}
+            #{pr.number}
           </span>
         )}
         <span className="shrink-0 text-[11px] text-muted">{relativeTime(chat.updatedAt)}</span>
@@ -111,7 +113,7 @@ export function ChatRow({ chat, onOpen }: { chat: Chat; onOpen?: () => void }) {
                   },
                 );
                 if (ok) {
-                  deleteChat(chat.workspaceId, chat.id).catch((e) =>
+                  deleteChat(chat.scope, chat.id).catch((e) =>
                     reportError("Couldn't delete the chat", e),
                   );
                 }

@@ -8,10 +8,13 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-import { listenToChats } from "../store/chat";
+import { listenToChats, resetChats } from "../store/chats";
 
 it("chat events are listened to once however often they're registered", async () => {
+  resetChats();
+  registered.count = {};
   await Promise.all([listenToChats(), listenToChats()]);
-  expect(registered.count["chat-event"]).toBe(1);
-  expect(registered.count["chat-updated"]).toBe(1);
+  // The engine's backend already listens (once, when it is made); Forge's
+  // panel refresh adds one listener for chat events, and only one.
+  expect(registered.count).toEqual({ "voltron-chat://event": 1 });
 });

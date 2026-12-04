@@ -1,10 +1,6 @@
-//! Forge core: store, agent runtimes and the event model. No Tauri dependency.
+//! Forge core: workspaces, To do, Git, GitHub and files. No Tauri dependency.
+//! Chats (runtimes, events, supervisor) live in `tauri-plugin-voltron-chat`.
 
-pub mod agents_config;
-pub mod attachments;
-pub mod connections;
-pub mod env;
-pub mod events;
 pub mod family_theme;
 pub mod files;
 pub mod folder_meta;
@@ -12,13 +8,13 @@ pub mod git;
 pub mod github;
 pub mod mcp;
 pub mod notes;
-pub mod runtime;
-pub mod secrets;
 pub mod store;
-pub mod supervisor;
 pub mod views;
 pub mod vscode;
 pub mod watch;
+
+/// The login-shell PATH helpers, shared with Voltron UI.
+pub use voltron_env as env;
 
 /// The crate version, shared by the app and its tests.
 pub fn version() -> &'static str {

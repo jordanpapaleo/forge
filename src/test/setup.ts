@@ -23,11 +23,19 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   revealItemInDir: vi.fn(async () => {}),
 }));
 
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: async () => () => {},
-}));
+vi.mock("@tauri-apps/api/event", async () => {
+  const { listenFor } = await import("./backend");
+  return {
+    listen: async (name: string, listener: (event: { payload: unknown }) => void) =>
+      listenFor(name, listener),
+  };
+});
 
-afterEach(() => {
+afterEach(async () => {
   resetBackend();
+  // A fresh chat engine and store per test (they listen again on the new
+  // backend). Imported here, not at the top, so a test file's own mocks apply.
+  const { resetChats } = await import("../store/chats");
+  resetChats();
   localStorage.clear();
 });

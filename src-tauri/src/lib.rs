@@ -1,11 +1,13 @@
-//! Forge.app: window, commands and the agent process supervisor.
+//! Forge.app: window and commands. Chats run in `tauri-plugin-voltron-chat`
+//! with Forge's hooks (`hooks.rs`).
 
 mod commands;
+pub mod hooks;
 mod state;
 mod update_check;
 
 use tauri::menu::{Menu, MenuItem};
-use tauri::{Emitter, Manager, RunEvent};
+use tauri::{Emitter, Manager};
 
 /// Serves Forge's To do tools on stdin/stdout for one workspace (see
 /// `forge_core::mcp`). Returns the process exit code.
@@ -43,6 +45,10 @@ pub fn run_todo_server() -> i32 {
 }
 
 pub fn run() {
+    // Forge's hooks reach the chat plugin before Forge's store is open (plugins
+    // are set up first); `AppState::open` fills them in.
+    let hooks = std::sync::Arc::new(hooks::LateHooks::default());
+    let app_hooks = hooks.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -50,8 +56,11 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Shells for the Terminal tool; it ends every session itself when Forge quits.
         .plugin(tauri_plugin_voltron_terminal::init())
-        .setup(|app| {
-            let state = state::AppState::open(app.handle())?;
+        // Chats: runtimes, supervisor and chats.sqlite. It ends every agent
+        // itself when Forge quits.
+        .plugin(tauri_plugin_voltron_chat::init_with(hooks))
+        .setup(move |app| {
+            let state = state::AppState::open(app.handle(), &app_hooks)?;
             app.manage(state);
             app.set_menu(app_menu(app.handle())?)?;
             Ok(())
@@ -72,31 +81,13 @@ pub fn run() {
             commands::folder_add,
             commands::folder_remove,
             commands::folder_set_read_only,
-            commands::chat_delete,
-            commands::chats_list,
-            commands::chat_create,
-            commands::chat_rename,
             commands::settings_get,
             commands::settings_set,
-            commands::attachment_save,
-            commands::chat_send,
-            commands::chat_stop,
-            commands::chat_events,
             commands::workspace_open_in_vscode,
-            commands::claude_status,
-            commands::codex_status,
             commands::notes_inspect,
             commands::todos_list,
             commands::todo_add,
             commands::todo_set_status,
-            commands::connections_list,
-            commands::connection_test,
-            commands::connection_save,
-            commands::connection_delete,
-            commands::chat_set_runtime,
-            commands::codex_sign_in,
-            commands::codex_sign_in_cancel,
-            commands::codex_sign_in_url,
             commands::git_changes,
             commands::git_file_diff,
             commands::git_commit_push,
@@ -105,8 +96,6 @@ pub fn run() {
             commands::file_open_in_vscode,
             commands::workspace_watch,
             commands::workspace_unwatch,
-            commands::agents_config,
-            commands::agents_reload,
             commands::gh_status,
             commands::gh_pr,
             commands::gh_recent_prs,
@@ -116,22 +105,11 @@ pub fn run() {
             commands::git_branch_info,
             commands::git_commits_since,
             commands::gh_sign_in,
-            commands::chat_set_pr,
             update_check::fetch_update_document,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Forge");
-    app.run(|app, event| {
-        // No orphaned `claude` processes when Forge quits.
-        if let RunEvent::Exit = event {
-            if let Some(state) = app.try_state::<state::AppState>() {
-                state.supervisor.shutdown_all();
-                if let Some(login) = state.codex_login.lock().unwrap().take() {
-                    login.cancel();
-                }
-            }
-        }
-    });
+    app.run(|_, _| {});
 }
 
 const CHECK_FOR_UPDATES: &str = "check_for_updates";

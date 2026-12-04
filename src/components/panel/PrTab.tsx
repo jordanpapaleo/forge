@@ -12,12 +12,11 @@ import type { PullRequest } from "../../bindings/PullRequest";
 import type { ReviewComment } from "../../bindings/ReviewComment";
 import type { WorkspaceView } from "../../bindings/WorkspaceView";
 import { api } from "../../lib/api";
-import { choiceFor } from "../../lib/choose";
-import { toSendOptions } from "../../lib/models";
+import { sendOptionsFor } from "../../lib/choose";
 import { relativeTime } from "../../lib/relative-time";
 import { emitRefresh, useScopedQuery } from "../../lib/scoped-query";
 import { forgeTerminalBackend, openTerminalTab } from "../../lib/terminal";
-import { useChatStore } from "../../store/chat";
+import { chatStore, findChat, prOf, setChatPr } from "../../store/chats";
 import { openPanel } from "../../store/panel";
 import { reportError, useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
@@ -80,11 +79,7 @@ async function sendToAgent(chatId: string | null, text: string) {
     return;
   }
   try {
-    const chat = Object.values(useWorkspacesStore.getState().chatsByWorkspace)
-      .flat()
-      .find((c) => c.id === chatId);
-    const choice = choiceFor(chat, chat?.workspaceId ?? "");
-    await useChatStore.getState().send(chatId, text, [], toSendOptions(choice, "agent"));
+    await chatStore().send(chatId, text, [], sendOptionsFor(chatId, "agent"));
   } catch (e) {
     reportError("Couldn't send to the agent", e);
   }
@@ -107,7 +102,7 @@ function PrCard({
 }) {
   const chatId = useCurrentChatId();
   const fromChat = useWorkspacesStore((s) =>
-    (s.chatsByWorkspace[workspaceId] ?? []).find((c) => c.prNumber === pr.number),
+    (s.chatsByWorkspace[workspaceId] ?? []).find((c) => prOf(c)?.number === pr.number),
   );
   const passed = pr.checks.filter((c) => c.bucket === "pass").length;
   const failing = pr.checks.filter((c) => c.bucket === "fail");
@@ -309,19 +304,13 @@ function CreatePr({
     try {
       const pr = await api.ghCreatePr(folderId, title, body, draft, base, chatId);
       useToastStore.getState().showToast(`Opened pull request #${pr?.number ?? ""}`, "info");
-      const ws = useWorkspacesStore.getState();
-      if (pr && chatId) {
-        for (const [wid, chats] of Object.entries(ws.chatsByWorkspace)) {
-          const c = chats.find((x) => x.id === chatId);
-          if (c)
-            ws.upsertChat({
-              ...c,
-              prNumber: pr.number,
-              prUrl: pr.url,
-              prState: pr.state,
-              workspaceId: wid,
-            });
-        }
+      // Rust linked the PR to the chat; show it here too.
+      const c = chatId ? findChat(chatId) : undefined;
+      if (pr && c) {
+        chatStore().upsertChat({
+          ...c,
+          extra: { ...(c.extra ?? {}), prNumber: pr.number, prUrl: pr.url, prState: pr.state },
+        });
       }
       onCreated();
     } catch (e) {
@@ -413,12 +402,11 @@ export function PrTab({ workspace }: { workspace: WorkspaceView }) {
     const pr = d?.pr;
     if (!pr) return;
     const ws = useWorkspacesStore.getState();
-    const chat = (ws.chatsByWorkspace[workspace.id] ?? []).find((c) => c.prNumber === pr.number);
-    if (!chat || chat.prState === pr.state) return;
-    api
-      .chatSetPr(chat.id, pr.number, pr.url, pr.state)
-      .then(() => ws.upsertChat({ ...chat, prState: pr.state, prUrl: pr.url }))
-      .catch(() => {});
+    const chat = (ws.chatsByWorkspace[workspace.id] ?? []).find(
+      (c) => prOf(c)?.number === pr.number,
+    );
+    if (!chat || prOf(chat)?.state === pr.state) return;
+    setChatPr(chat, { number: pr.number, url: pr.url, state: pr.state }).catch(() => {});
   }, [d?.pr, workspace.id]);
 
   async function signIn(host: string) {

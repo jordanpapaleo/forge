@@ -1,11 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FolderChangesView } from "../../bindings/FolderChangesView";
-import { useChatStore } from "../../store/chat";
+import { resetChats } from "../../store/chats";
 import { useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { backend, handle } from "../../test/backend";
-import { unsigned } from "../../test/fixtures";
+import { chat, editStep, loadChat, turnDone, unsigned, userMsg } from "../../test/fixtures";
 import { ChangesTab } from "./ChangesTab";
 
 const folders: FolderChangesView[] = [
@@ -47,38 +47,14 @@ const folders: FolderChangesView[] = [
   },
 ];
 
-beforeEach(() => {
+beforeEach(async () => {
   useUIStore.getState().reset();
   useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
-  useChatStore.setState({
-    chats: {
-      c1: {
-        loaded: true,
-        buffer: [],
-        lastSeq: 0,
-        turns: [
-          {
-            status: "done",
-            liveThinking: "",
-            text: "",
-            liveText: "",
-            steps: [
-              {
-                id: "s",
-                kind: "Edited",
-                target: "/code/reno-fitness-lab/app/route.ts",
-                toolName: "Edit",
-                status: "Done",
-                linesAdded: 21,
-                linesRemoved: 3,
-                output: "",
-              },
-            ],
-          },
-        ],
-      },
-    },
-  });
+  await loadChat(chat(), [
+    userMsg("go", 1),
+    ...editStep(2, "/code/reno-fitness-lab/app/route.ts", 21, 3),
+    turnDone(4),
+  ]);
   handle("git_file_diff", () => ({
     truncated: false,
     binary: false,
@@ -166,7 +142,8 @@ it("with This chat only, Commit & Push commits just the visible files", async ()
 });
 
 it("Commit & Push is disabled when the filter hides every file", async () => {
-  useChatStore.setState({ chats: {} });
+  // A chat that edited nothing.
+  resetChats();
   render(<ChangesTab folders={folders} />);
   await userEvent.click(screen.getByRole("checkbox", { name: "This chat only" }));
   await userEvent.type(screen.getByLabelText("Commit message for reno-fitness-lab"), "x");

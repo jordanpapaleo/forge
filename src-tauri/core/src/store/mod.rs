@@ -1,10 +1,10 @@
-//! SQLite store: workspaces, folders, chats and settings.
+//! SQLite store: workspaces, folders, To do and settings. The `chats` and
+//! `chat_events` tables stay as they were (Voltron's chat store copied them
+//! on first launch) and are no longer read or written here.
 //!
 //! One connection behind a mutex; WAL mode; numbered migrations tracked by
 //! `PRAGMA user_version` (index + 1 = the version each migration produces).
 
-mod chats;
-mod events;
 mod todos;
 mod workspaces;
 
@@ -13,8 +13,6 @@ use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension};
 
-pub use chats::{Chat, ChatStatus};
-pub use events::StoredEvent;
 pub use todos::{NewTodo, Todo, TodoKind, TodoStatus};
 pub use workspaces::{Folder, NewFolder, NewWorkspace, ProjectNotes, Workspace};
 
@@ -25,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/004_chat_connection.sql"),
     include_str!("../../migrations/005_project_notes.sql"),
     include_str!("../../migrations/006_todos.sql"),
+    include_str!("../../migrations/007_todos_chat_unlinked.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

@@ -9,7 +9,7 @@ beforeEach(() => {
   usePanelStore.setState({ byWorkspace: {} });
 });
 
-it("Forge's own tools are single-instance; the right panel also allows Voltron's Terminal, Dev server and Agent", () => {
+it("Forge's own tools are single-instance; the right panel also allows Voltron's Chat, Terminal, Dev server and Agent", () => {
   expect(FORGE_TOOLS.map((t) => t.label)).toEqual([
     "To do",
     "Files",
@@ -20,6 +20,7 @@ it("Forge's own tools are single-instance; the right panel also allows Voltron's
   ]);
   expect(FORGE_TOOLS.every((t) => !t.multiple)).toBe(true);
   expect(FORGE_TOOL_CONFIG.right).toEqual([
+    "chat",
     "todo",
     "terminal",
     "dev",

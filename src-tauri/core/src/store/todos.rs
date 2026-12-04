@@ -224,4 +224,13 @@ impl Store {
         }
         self.get_todo(id)
     }
+
+    /// A deleted chat's items stay with the workspace, no longer linked to
+    /// it. Returns how many were unlinked.
+    pub fn unlink_chat_todos(&self, chat_id: &str) -> Result<usize> {
+        Ok(self.conn().execute(
+            "UPDATE todos SET chat_id = NULL WHERE chat_id = ?1",
+            [chat_id],
+        )?)
+    }
 }

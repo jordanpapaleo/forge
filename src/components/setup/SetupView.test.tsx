@@ -1,11 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCodexStore } from "../../store/codex";
-import { useConnectionsStore } from "../../store/connections";
 import { maybeOpenSetup } from "../../store/setup";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { backend, handle } from "../../test/backend";
+import { backend, handle, handleChat } from "../../test/backend";
 import { chat, workspace } from "../../test/fixtures";
 import { SetupView } from "./SetupView";
 
@@ -22,22 +20,23 @@ const claudeIn = {
   plan: "max",
 };
 const codexOut = { installed: true, version: "1", signedIn: false, plan: null, models: [] };
+/** What the engine's `agents_status` answers (a test changes a part, then rechecks). */
+const status: { claude: object; codex: object } = { claude: {}, codex: {} };
 
 beforeEach(() => {
   pick.mockReset();
   useUIStore.getState().reset();
   useUIStore.getState().openSetup();
-  useCodexStore.setState({ status: null, signingIn: false });
-  useConnectionsStore.setState({ views: [], checks: {}, loaded: false });
   useWorkspacesStore.setState({ workspaces: [], chatsByWorkspace: {} });
-  handle("claude_status", () => claudeIn);
-  handle("codex_status", () => codexOut);
-  handle("connections_list", () => []);
+  status.claude = claudeIn;
+  status.codex = codexOut;
+  handleChat("agents_status", () => ({ ...status }));
+  handleChat("connections_list", () => []);
   handle("settings_set", () => null);
   handle("workspace_create", ({ input }) =>
     workspace({ id: "w9", name: (input as { name: string }).name }),
   );
-  handle("chat_create", () => chat({ id: "c9", workspaceId: "w9" }));
+  handleChat("chat_create", () => chat({ id: "c9", scope: "w9" }));
   handle("gh_status", () => ({
     installed: true,
     host: "github.com",
@@ -69,21 +68,21 @@ describe("when setup opens", () => {
 });
 
 it("Continue waits for a ready model; a signed-in Claude counts", async () => {
-  handle("claude_status", () => ({ ...claudeIn, loggedIn: false }));
+  status.claude = { ...claudeIn, loggedIn: false };
   render(<SetupView />);
   expect(screen.getByRole("heading", { name: "Welcome to Forge" })).toBeInTheDocument();
   const claude = screen.getByRole("region", { name: "Claude" });
   expect(await within(claude).findByText("Not signed in")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
-  handle("claude_status", () => claudeIn);
+  status.claude = claudeIn;
   await userEvent.click(screen.getByRole("button", { name: "Recheck Claude" }));
   expect(await within(claude).findByText("Signed in")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
 it("a saved connection also counts as a ready model", async () => {
-  handle("claude_status", () => ({ ...claudeIn, loggedIn: false }));
-  handle("connections_list", () => [
+  status.claude = { ...claudeIn, loggedIn: false };
+  handleChat("connections_list", () => [
     {
       connection: {
         id: "gw",
@@ -97,7 +96,7 @@ it("a saved connection also counts as a ready model", async () => {
       hasKey: false,
     },
   ]);
-  handle("connection_test", () => ({ reachable: true, models: [], error: null }));
+  handleChat("connection_test", () => ({ reachable: true, models: [], error: null }));
   render(<SetupView />);
   expect(await screen.findByText("Work gateway")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();

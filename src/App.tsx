@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ChatView } from "./components/chat/ChatView";
+import { ForgeChatView } from "./components/chat/ForgeChatView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AppShell } from "./components/layout/AppShell";
 import { SettingsModal } from "./components/settings/SettingsModal";
@@ -8,7 +8,7 @@ import { ToastContainer } from "./components/ToastContainer";
 import { NewWorkspaceDialog } from "./components/workspaces/NewWorkspaceDialog";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useWorkspaceWatch } from "./hooks/useWorkspaceWatch";
-import { listenToChats } from "./store/chat";
+import { listenToChats } from "./store/chats";
 import { useSettingsStore } from "./store/settings";
 import { maybeOpenSetup } from "./store/setup";
 import { useThemeStore } from "./store/theme";
@@ -65,7 +65,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppShell>
-        <MainView chatView={(chatId) => <ChatView key={chatId} chatId={chatId} />} />
+        <MainView chatView={(chatId) => <ForgeChatView key={chatId} chatId={chatId} />} />
       </AppShell>
       {settingsOpen && <SettingsModal />}
       {workspaceDialog && <NewWorkspaceDialog key={workspaceDialog} />}

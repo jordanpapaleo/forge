@@ -1,20 +1,40 @@
 // First-run setup (W2): "Welcome to Forge" in three steps — connect a model,
 // create a workspace, connect your tools — with Back / Continue.
 import { Icon } from "@iconify/react";
+import {
+  agentFor,
+  type ClaudeStatus,
+  ConnectionForm,
+  connectionActions,
+  modelSources,
+} from "@jordanpapaleo/voltron-ui/chat";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useState } from "react";
-import type { ClaudeStatus } from "../../bindings/ClaudeStatus";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { GhStatus } from "../../bindings/GhStatus";
 import type { WorkspaceView } from "../../bindings/WorkspaceView";
 import { api } from "../../lib/api";
-import { agentFor } from "../../lib/presets";
-import { useCodexStore } from "../../store/codex";
-import { useConnectionsStore } from "../../store/connections";
+import { chatBackend } from "../../store/chats";
 import { finishSetup } from "../../store/setup";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { ConnectionForm } from "../settings/ConnectionForm";
+
+/** The Codex status and connections, shared with every model picker and Settings › Models. */
+function useModelSources() {
+  const source = modelSources(chatBackend());
+  return useSyncExternalStore(source.subscribe, source.getState);
+}
+
+/** Runs `codex login` (browser) and refreshes the shared Codex status. */
+async function signInWithChatGpt() {
+  const backend = chatBackend();
+  try {
+    modelSources(backend).update({ codex: await backend.codexLoginStart() });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (message !== "Sign-in cancelled.") reportError("Couldn't sign in with ChatGPT", e);
+  }
+}
 
 const STEPS = ["Connect a model", "Create a workspace", "Connect your tools"];
 
@@ -40,10 +60,10 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 
 function ModelStep({ claude, recheck }: { claude: ClaudeStatus | null; recheck: () => void }) {
-  const codex = useCodexStore((s) => s.status);
-  const signingIn = useCodexStore((s) => s.signingIn);
-  const views = useConnectionsStore((s) => s.views);
+  const { codex, views } = useModelSources();
+  const [signingIn, setSigningIn] = useState(false);
   const [adding, setAdding] = useState(false);
+  const actions = useMemo(() => connectionActions(chatBackend(), reportError), []);
   return (
     <div className="grid grid-cols-2 gap-3">
       <Card title="Claude">
@@ -92,7 +112,10 @@ function ModelStep({ claude, recheck }: { claude: ClaudeStatus | null; recheck: 
             type="button"
             className="btn btn-xs btn-primary self-start"
             disabled={signingIn}
-            onClick={() => useCodexStore.getState().signIn()}
+            onClick={() => {
+              setSigningIn(true);
+              signInWithChatGpt().finally(() => setSigningIn(false));
+            }}
           >
             Sign in with ChatGPT
           </button>
@@ -108,7 +131,7 @@ function ModelStep({ claude, recheck }: { claude: ClaudeStatus | null; recheck: 
             </span>
           ))}
           {adding ? (
-            <ConnectionForm onDone={() => setAdding(false)} />
+            <ConnectionForm actions={actions} onDone={() => setAdding(false)} />
           ) : (
             <button type="button" className="btn btn-xs self-start" onClick={() => setAdding(true)}>
               Add a connection
@@ -222,23 +245,21 @@ function ToolsStep({ workspace }: { workspace: WorkspaceView | null }) {
 export function SetupView() {
   const [step, setStep] = useState(0);
   const [claude, setClaude] = useState<ClaudeStatus | null>(null);
-  const codex = useCodexStore((s) => s.status);
-  const views = useConnectionsStore((s) => s.views);
+  const { codex, views } = useModelSources();
   const [name, setName] = useState("");
   const [folders, setFolders] = useState<string[]>([]);
   const [created, setCreated] = useState<WorkspaceView | null>(null);
   const [busy, setBusy] = useState(false);
 
   const recheck = useCallback(() => {
-    api
-      .claudeStatus()
-      .then(setClaude)
+    chatBackend()
+      .agentsStatus()
+      .then((s) => setClaude(s.claude))
       .catch((e) => reportError("Couldn't check Claude Code", e));
   }, []);
   useEffect(() => {
     recheck();
-    void useCodexStore.getState().load();
-    void useConnectionsStore.getState().load();
+    void modelSources(chatBackend()).load({ onError: reportError });
   }, [recheck]);
 
   const modelReady =

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use forge_core::store::{ChatStatus, NewFolder, NewWorkspace, Store, StoreError};
+use forge_core::store::{NewFolder, NewWorkspace, Store, StoreError};
 
 fn temp_store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
@@ -135,56 +135,6 @@ fn rename_workspace_trims_and_rejects_empty() {
 }
 
 #[test]
-fn delete_workspace_cascades_chats() {
-    let (dir, store) = temp_store();
-    let w = store
-        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
-        .unwrap();
-    store.create_chat(&w.id, "New chat").unwrap();
-    store.delete_workspace(&w.id).unwrap();
-    assert!(store.list_workspaces().unwrap().is_empty());
-    assert!(store.list_chats(&w.id).unwrap().is_empty());
-}
-
-#[test]
-fn list_chats_newest_first() {
-    let (dir, store) = temp_store();
-    let w = store
-        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
-        .unwrap();
-    let first = store.create_chat(&w.id, "first").unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    store.create_chat(&w.id, "second").unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    store.rename_chat(&first.id, "first, renamed").unwrap();
-    let titles: Vec<_> = store
-        .list_chats(&w.id)
-        .unwrap()
-        .into_iter()
-        .map(|c| c.title)
-        .collect();
-    assert_eq!(titles, vec!["first, renamed", "second"]);
-}
-
-#[test]
-fn chat_session_and_status_round_trip() {
-    let (dir, store) = temp_store();
-    let w = store
-        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
-        .unwrap();
-    let chat = store.create_chat(&w.id, "New chat").unwrap();
-    assert_eq!(chat.status, ChatStatus::Idle);
-    assert_eq!(chat.runtime, "claude-code");
-    store.set_chat_session(&chat.id, "sess-123").unwrap();
-    store
-        .set_chat_status(&chat.id, ChatStatus::Running)
-        .unwrap();
-    let got = store.get_chat(&chat.id).unwrap();
-    assert_eq!(got.runtime_session_id.as_deref(), Some("sess-123"));
-    assert_eq!(got.status, ChatStatus::Running);
-}
-
-#[test]
 fn settings_round_trip() {
     let (_dir, store) = temp_store();
     assert_eq!(store.get_setting("chatTextSize").unwrap(), None);
@@ -207,28 +157,7 @@ fn reopen_db_keeps_data_and_user_version_matches_migrations() {
     }
     let store = Store::open(&db).unwrap();
     assert_eq!(store.list_workspaces().unwrap().len(), 1);
-    assert_eq!(store.schema_version().unwrap(), 6);
-}
-
-#[test]
-fn reset_running_chats_closes_turns_left_open_by_a_quit() {
-    let (dir, store) = temp_store();
-    let w = store
-        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
-        .unwrap();
-    let busy = store.create_chat(&w.id, "busy").unwrap();
-    let calm = store.create_chat(&w.id, "calm").unwrap();
-    store
-        .set_chat_status(&busy.id, ChatStatus::Running)
-        .unwrap();
-    assert_eq!(store.reset_running_chats().unwrap(), 1);
-    assert_eq!(store.get_chat(&busy.id).unwrap().status, ChatStatus::Idle);
-    let events = store.list_events(&busy.id, None).unwrap();
-    assert!(matches!(
-        events.last().unwrap().event,
-        forge_core::events::ForgeEvent::TurnFinished { stopped: true, .. }
-    ));
-    assert!(store.list_events(&calm.id, None).unwrap().is_empty());
+    assert_eq!(store.schema_version().unwrap(), 7);
 }
 
 #[test]
@@ -252,24 +181,6 @@ fn the_last_folder_cannot_be_removed() {
         .unwrap();
     let err = store.remove_folder(&w.folders[0].id).unwrap_err();
     assert!(err.to_string().contains("at least one folder"), "{err}");
-}
-
-#[test]
-fn delete_chat_removes_it_and_its_events() {
-    let (dir, store) = temp_store();
-    let w = store
-        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
-        .unwrap();
-    let chat = store.create_chat(&w.id, "c").unwrap();
-    store
-        .append_events(
-            &chat.id,
-            &[forge_core::events::ForgeEvent::TextDone { text: "x".into() }],
-        )
-        .unwrap();
-    store.delete_chat(&chat.id).unwrap();
-    assert!(store.list_chats(&w.id).unwrap().is_empty());
-    assert!(store.list_events(&chat.id, None).unwrap().is_empty());
 }
 
 #[test]
@@ -340,41 +251,6 @@ fn require_signed_round_trips_and_defaults_off() {
     let updated = store.update_workspace(&w.id, input).unwrap();
     assert!(updated.require_signed);
     assert!(store.get_workspace(&w.id).unwrap().require_signed);
-}
-
-#[test]
-fn chat_pr_link_round_trips() {
-    let (dir, store) = temp_store();
-    let w = store
-        .create_workspace(ws("RFL", vec![folder(&dir, "app")]))
-        .unwrap();
-    let chat = store.create_chat(&w.id, "c").unwrap();
-    assert_eq!(chat.pr_number, None);
-    store
-        .set_chat_pr(&chat.id, 142, "https://github.com/o/r/pull/142", "Open")
-        .unwrap();
-    let got = store.get_chat(&chat.id).unwrap();
-    assert_eq!(got.pr_number, Some(142));
-    assert_eq!(
-        got.pr_url.as_deref(),
-        Some("https://github.com/o/r/pull/142")
-    );
-    assert_eq!(got.pr_state.as_deref(), Some("Open"));
-}
-
-#[test]
-fn a_chat_runtime_can_change_only_before_its_session_exists() {
-    let (d, store) = temp_store();
-    let w = store
-        .create_workspace(ws("w", vec![folder(&d, "a")]))
-        .unwrap();
-    let chat = store.create_chat(&w.id, "New chat").unwrap();
-    assert_eq!(chat.runtime, "claude-code");
-    store.set_chat_runtime(&chat.id, "codex").unwrap();
-    assert_eq!(store.get_chat(&chat.id).unwrap().runtime, "codex");
-    store.set_chat_session(&chat.id, "t1").unwrap();
-    assert!(store.set_chat_runtime(&chat.id, "claude-code").is_err());
-    assert_eq!(store.get_chat(&chat.id).unwrap().runtime, "codex");
 }
 
 #[test]

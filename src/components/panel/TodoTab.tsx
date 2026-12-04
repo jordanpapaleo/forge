@@ -1,14 +1,14 @@
 // To do: what AI needs from you in this workspace — tasks only you can do or
 // decide, and code review findings. Agents add and close items through
 // Forge's tool server; here you resolve, dismiss, discuss or fix them.
+
+import type { AgentMode as Mode } from "@jordanpapaleo/voltron-ui/chat";
 import { useEffect, useState } from "react";
-import type { AgentMode as Mode } from "../../bindings/AgentMode";
 import type { Todo } from "../../bindings/Todo";
 import type { TodoStatus } from "../../bindings/TodoStatus";
 import { api } from "../../lib/api";
-import { choiceFor } from "../../lib/choose";
-import { toSendOptions } from "../../lib/models";
-import { useChatStore } from "../../store/chat";
+import { sendOptionsFor } from "../../lib/choose";
+import { chatStore } from "../../store/chats";
 import { reportError, useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -26,13 +26,8 @@ async function sendToChat(chatId: string | null, text: string, mode: Mode) {
     useToastStore.getState().showToast("Open a chat to send this to the agent.", "error");
     return;
   }
-  const chat = Object.values(useWorkspacesStore.getState().chatsByWorkspace)
-    .flat()
-    .find((c) => c.id === chatId);
   try {
-    await useChatStore
-      .getState()
-      .send(chatId, text, [], toSendOptions(choiceFor(chat, chat?.workspaceId ?? ""), mode));
+    await chatStore().send(chatId, text, [], sendOptionsFor(chatId, mode));
   } catch (e) {
     reportError("Couldn't send to the agent", e);
   }

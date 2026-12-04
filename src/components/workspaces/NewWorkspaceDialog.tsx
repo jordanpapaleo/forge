@@ -1,10 +1,11 @@
 // Create or edit a workspace: a name and one or more folders (W4.1). The full
 // first-run stepper (W2) reuses these fields later.
 import { Icon } from "@iconify/react";
+import { useModelOptions } from "@jordanpapaleo/voltron-ui/chat";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import { api } from "../../lib/api";
-import { useModelOptions } from "../../lib/model-options";
+import { chatBackend } from "../../store/chats";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -34,7 +35,9 @@ export function NewWorkspaceDialog() {
   const [helmName, setHelmName] = useState<string | null>(
     editing?.notes?.helm ? editing.notes.name : null,
   );
-  const modelOptions = useModelOptions().filter((o) => !o.onSelect);
+  const modelOptions = useModelOptions(chatBackend(), { onError: reportError }).filter(
+    (o) => !o.onSelect,
+  );
   const [busy, setBusy] = useState(false);
 
   async function addFolders() {

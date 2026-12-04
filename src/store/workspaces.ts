@@ -1,16 +1,33 @@
 /**
- * Workspaces and their chats, as shown in the left panel and rail.
+ * Workspaces and their chats, as shown in the left panel and rail. A chat's
+ * scope is its workspace id. The chat lists are derived from the shared chat
+ * store (`./chats`): every write goes there and the lists follow.
  */
+import { type Chat, resolveChoice } from "@jordanpapaleo/voltron-ui/chat";
 import { create } from "zustand";
-import type { Chat } from "../bindings/Chat";
 import type { NewWorkspace } from "../bindings/NewWorkspace";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 import { api } from "../lib/api";
-import { resolveChoice } from "../lib/models";
+import { chatBackend, chatStore, onChatsChanged } from "./chats";
 import { useSettingsStore } from "./settings";
 import { useUIStore } from "./ui";
 
 export const NEW_CHAT_TITLE = "New chat";
+
+/** The shared store's chats by workspace, most recently updated first. */
+function chatsByScope(): Record<string, Chat[]> {
+  const out: Record<string, Chat[]> = {};
+  for (const s of Object.values(chatStore().getState().chats)) {
+    if (!s.chat) continue;
+    const list = out[s.chat.scope] ?? [];
+    list.push(s.chat);
+    out[s.chat.scope] = list;
+  }
+  for (const list of Object.values(out)) {
+    list.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  }
+  return out;
+}
 
 interface WorkspacesStore {
   workspaces: WorkspaceView[];
@@ -44,9 +61,15 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
   expanded: {},
   load: async () => {
     const workspaces = await api.workspacesList();
-    const lists = await Promise.all(workspaces.map((w) => api.chatsList(w.id)));
-    const chatsByWorkspace = Object.fromEntries(workspaces.map((w, i) => [w.id, lists[i]]));
-    set({ workspaces, chatsByWorkspace });
+    const lists = await Promise.all(workspaces.map((w) => chatBackend().chatList(w.id)));
+    set({ workspaces });
+    for (const chat of lists.flat()) chatStore().upsertChat(chat);
+    set({
+      chatsByWorkspace: {
+        ...Object.fromEntries(workspaces.map((w) => [w.id, []])),
+        ...chatsByScope(),
+      },
+    });
   },
   toggleExpanded: (id) => set({ expanded: { ...get().expanded, [id]: !get().expanded[id] } }),
   createWorkspace: async (input) => {
@@ -60,16 +83,16 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
     return w;
   },
   createChat: async (workspaceId) => {
-    let chat = await api.chatCreate(workspaceId, NEW_CHAT_TITLE);
     const override = get().workspaces.find((w) => w.id === workspaceId)?.modelOverride ?? null;
+    // New chats start on the workspace's default model family, else the app's.
     const { runtime } = resolveChoice(
       undefined,
       override,
       useSettingsStore.getState().defaultModel,
     );
-    if (runtime !== chat.runtime) chat = await api.chatSetRuntime(chat.id, runtime);
-    const existing = get().chatsByWorkspace[workspaceId] ?? [];
-    set({ chatsByWorkspace: { ...get().chatsByWorkspace, [workspaceId]: [chat, ...existing] } });
+    // The engine names it "New chat"; its folders come from the workspace (Forge's hook).
+    const chat = await chatBackend().chatCreate({ scope: workspaceId, runtime });
+    chatStore().upsertChat(chat);
     useUIStore.getState().navigate({ view: "chat", workspaceId, chatId: chat.id });
     return chat;
   },
@@ -80,6 +103,7 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
   },
   updateWorkspace: async (id, input) => replaceWorkspace(await api.workspaceUpdate(id, input)),
   deleteWorkspace: async (id) => {
+    // Forge deletes the workspace's chats in the engine too.
     await api.workspaceDelete(id);
     const { [id]: _gone, ...chats } = get().chatsByWorkspace;
     set({ workspaces: get().workspaces.filter((w) => w.id !== id), chatsByWorkspace: chats });
@@ -97,30 +121,37 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
   setFolderReadOnly: async (folderId, readOnly) =>
     replaceWorkspace(await api.folderSetReadOnly(folderId, readOnly)),
   renameChat: async (chatId, title) => {
-    const trimmed = title.trim();
-    await api.chatRename(chatId, trimmed);
-    const next = Object.fromEntries(
-      Object.entries(get().chatsByWorkspace).map(([w, list]) => [
-        w,
-        list.map((c) => (c.id === chatId ? { ...c, title: trimmed } : c)),
-      ]),
-    );
-    set({ chatsByWorkspace: next });
+    await chatStore().rename(chatId, title.trim());
   },
   deleteChat: async (workspaceId, chatId) => {
-    await api.chatDelete(chatId);
-    const list = (get().chatsByWorkspace[workspaceId] ?? []).filter((c) => c.id !== chatId);
-    set({ chatsByWorkspace: { ...get().chatsByWorkspace, [workspaceId]: list } });
-    const entry = useUIStore.getState().current();
-    if (entry.view === "chat" && entry.chatId === chatId) {
-      useUIStore.getState().navigate({ view: "workspace", workspaceId });
-    }
+    await chatStore().remove(chatId);
+    leaveDeletedChat(workspaceId, chatId);
   },
-  upsertChat: (chat) => {
-    const list = get().chatsByWorkspace[chat.workspaceId] ?? [];
-    const rest = list.filter((c) => c.id !== chat.id);
-    set({
-      chatsByWorkspace: { ...get().chatsByWorkspace, [chat.workspaceId]: [chat, ...rest] },
-    });
-  },
+  upsertChat: (chat) => chatStore().upsertChat(chat),
 }));
+
+/** After a chat is deleted: if it was open, show its workspace. */
+export function leaveDeletedChat(workspaceId: string, chatId: string) {
+  const entry = useUIStore.getState().current();
+  if (entry.view === "chat" && entry.chatId === chatId) {
+    useUIStore.getState().navigate({ view: "workspace", workspaceId });
+  }
+}
+
+// The lists follow the shared chat store. Only a change to a chat record
+// (not every streamed word) rebuilds them.
+let lastRecords: (Chat | undefined)[] = [];
+onChatsChanged(() => {
+  const records = Object.values(chatStore().getState().chats).map((s) => s.chat);
+  if (records.length === lastRecords.length && records.every((c, i) => c === lastRecords[i])) {
+    return;
+  }
+  lastRecords = records;
+  const byScope = chatsByScope();
+  const current = useWorkspacesStore.getState().chatsByWorkspace;
+  const next: Record<string, Chat[]> = {};
+  for (const id of new Set([...Object.keys(current), ...Object.keys(byScope)])) {
+    next[id] = byScope[id] ?? [];
+  }
+  useWorkspacesStore.setState({ chatsByWorkspace: next });
+});

@@ -5,8 +5,8 @@ import { useSettingsStore } from "../../store/settings";
 import { useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
-import { backend, handle } from "../../test/backend";
-import { chat, workspace } from "../../test/fixtures";
+import { backend, callsOf, chatCmd, handle, handleChat } from "../../test/backend";
+import { chat, seedChats, workspace } from "../../test/fixtures";
 import { TodoTab } from "./TodoTab";
 
 const todo = (over: Partial<Todo> = {}): Todo => ({
@@ -44,16 +44,12 @@ beforeEach(() => {
   reload.mockReset();
   useUIStore.getState().reset();
   useSettingsStore.setState({ defaultModel: "claude-code||" });
-  useWorkspacesStore.setState({
-    workspaces: [workspace()],
-    chatsByWorkspace: {
-      w1: [chat({ id: "c1", title: "OAuth" }), chat({ id: "c2", title: "Now" })],
-    },
-  });
+  useWorkspacesStore.setState({ workspaces: [workspace()] });
+  seedChats(chat({ id: "c1", title: "OAuth" }), chat({ id: "c2", title: "Now" }));
   handle("todo_set_status", ({ id, status }) =>
     todo({ id: id as string, status: status as never }),
   );
-  handle("chat_send", () => null);
+  handleChat("chat_send", () => null);
 });
 
 it("lists findings and tasks in their own sections", () => {
@@ -91,11 +87,11 @@ it("Discuss sends the item to the current chat in Ask mode", async () => {
   setup();
   const item = screen.getByRole("listitem", { name: "Add STRIPE_KEY to .env" });
   await userEvent.click(within(item).getByRole("button", { name: "Discuss" }));
-  const sent = backend.calls.find((c) => c.cmd === "chat_send")?.args;
-  expect(sent?.chatId).toBe("c2");
+  const sent = callsOf(chatCmd("chat_send"))[0]?.args;
+  expect(sent?.id).toBe("c2");
   expect(sent?.text).toContain("Add STRIPE_KEY to .env");
   expect(sent?.text).toContain("t1");
-  expect(sent?.options).toMatchObject({ mode: "ask" });
+  expect(sent?.opts).toMatchObject({ mode: "ask" });
 });
 
 it("Fix asks the current chat to fix a finding and resolve it", async () => {
@@ -107,17 +103,17 @@ it("Fix asks the current chat to fix a finding and resolve it", async () => {
     }),
   ).not.toBeInTheDocument();
   await userEvent.click(within(item).getByRole("button", { name: "Fix" }));
-  const sent = backend.calls.find((c) => c.cmd === "chat_send")?.args;
+  const sent = callsOf(chatCmd("chat_send"))[0]?.args;
   expect(sent?.text).toMatch(/fix this review finding/i);
   expect(sent?.text).toContain("src/lib.rs:42");
   expect(sent?.text).toContain("resolve_todo");
-  expect(sent?.options).toMatchObject({ mode: "agent" });
+  expect(sent?.opts).toMatchObject({ mode: "agent" });
 });
 
 it("without an open chat, Discuss explains instead of sending", async () => {
   setup([todo()], null);
   await userEvent.click(screen.getByRole("button", { name: "Discuss" }));
-  expect(backend.calls.some((c) => c.cmd === "chat_send")).toBe(false);
+  expect(callsOf(chatCmd("chat_send"))).toHaveLength(0);
   expect(useToastStore.getState().toasts.at(-1)?.message).toMatch(/Open a chat/);
 });
 

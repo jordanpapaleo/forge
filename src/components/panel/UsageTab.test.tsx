@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { useChatStore } from "../../store/chat";
+import { chat, loadChat, turnDone, userMsg } from "../../test/fixtures";
 import { UsageTab } from "./UsageTab";
 
 const usage = {
@@ -12,17 +12,8 @@ const usage = {
   costUsd: 16.04719,
 };
 
-it("shows the context window and token usage", () => {
-  useChatStore.setState({
-    chats: {
-      c1: {
-        loaded: true,
-        buffer: [],
-        lastSeq: 0,
-        turns: [{ status: "done", liveThinking: "", text: "", liveText: "", steps: [], usage }],
-      },
-    },
-  });
+it("shows the context window and token usage", async () => {
+  await loadChat(chat(), [userMsg("go", 1), turnDone(2, usage)]);
   render(<UsageTab chatId="c1" />);
   expect(screen.getByText("17% used (83% left)")).toBeInTheDocument();
   expect(screen.getByText("172,412 / 1,000,000")).toBeInTheDocument();
@@ -38,46 +29,35 @@ it("shows the context window and token usage", () => {
 });
 
 it("says so when there are no turns yet", () => {
-  useChatStore.setState({ chats: {} });
   render(<UsageTab chatId="c1" />);
   expect(screen.getByText("No turns yet")).toBeInTheDocument();
 });
 
 describe("Compact conversation", () => {
-  const setTurns = (status: "done" | "running") =>
-    useChatStore.setState({
-      chats: {
-        c1: {
-          loaded: true,
-          buffer: [],
-          lastSeq: 0,
-          turns: [{ status, liveThinking: "", text: "", liveText: "", steps: [], usage }],
-        },
-      },
-    });
+  const setTurns = (status: "done" | "running", c = chat()) =>
+    loadChat(
+      c,
+      status === "done"
+        ? [userMsg("go", 1), turnDone(2, usage)]
+        : [userMsg("go", 1), turnDone(2, usage), userMsg("more", 3)],
+    );
 
   it("sends /compact to the chat's agent on its own model", async () => {
-    const { handle, backend } = await import("../../test/backend");
-    const { useWorkspacesStore } = await import("../../store/workspaces");
-    const { chat } = await import("../../test/fixtures");
+    const { handleChat, callsOf, chatCmd } = await import("../../test/backend");
     const userEvent = (await import("@testing-library/user-event")).default;
-    useWorkspacesStore.setState({
-      chatsByWorkspace: { w1: [chat({ id: "c1", model: "m1", connection: "gw" })] },
-    });
-    handle("chat_send", () => null);
-    setTurns("done");
+    handleChat("chat_send", () => null);
+    await setTurns("done", chat({ id: "c1", model: "m1", connection: "gw" }));
     render(<UsageTab chatId="c1" />);
     await userEvent.click(screen.getByRole("button", { name: "Compact conversation" }));
-    const sent = backend.calls.find((c) => c.cmd === "chat_send")?.args;
-    expect(sent).toMatchObject({
-      chatId: "c1",
+    expect(callsOf(chatCmd("chat_send"))[0]?.args).toMatchObject({
+      id: "c1",
       text: "/compact",
-      options: { model: "m1", connection: "gw" },
+      opts: { model: "m1", connection: "gw" },
     });
   });
 
-  it("is disabled while the agent is working", () => {
-    setTurns("running");
+  it("is disabled while the agent is working", async () => {
+    await setTurns("running");
     render(<UsageTab chatId="c1" />);
     expect(screen.getByRole("button", { name: "Compact conversation" })).toBeDisabled();
   });

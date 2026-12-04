@@ -1,9 +1,16 @@
-// The model a chat runs on, from the stores: its own last choice, else its
-// workspace's default, else the app's (see `resolveChoice`).
-import type { Chat } from "../bindings/Chat";
+// The model a chat runs on: its own last choice, else its workspace's default,
+// else the app's (see `resolveChoice`).
+import {
+  type AgentMode,
+  type Chat,
+  type Choice,
+  resolveChoice,
+  type SendOptions,
+  toSendOptions,
+} from "@jordanpapaleo/voltron-ui/chat";
+import { findChat } from "../store/chats";
 import { useSettingsStore } from "../store/settings";
 import { useWorkspacesStore } from "../store/workspaces";
-import { type Choice, resolveChoice } from "./models";
 
 type ChatLike = Pick<Chat, "runtime" | "model" | "connection">;
 
@@ -12,10 +19,8 @@ export function choiceFor(chat: ChatLike | undefined, workspaceId: string): Choi
   return resolveChoice(chat, ws?.modelOverride ?? null, useSettingsStore.getState().defaultModel);
 }
 
-export function useChoiceFor(chat: ChatLike | undefined, workspaceId: string | undefined): Choice {
-  const override = useWorkspacesStore(
-    (s) => s.workspaces.find((w) => w.id === workspaceId)?.modelOverride ?? null,
-  );
-  const appDefault = useSettingsStore((s) => s.defaultModel);
-  return resolveChoice(chat, override, appDefault);
+/** Send options for a message Forge sends to a chat (To do, PR, Compact). */
+export function sendOptionsFor(chatId: string, mode: AgentMode): SendOptions {
+  const chat = findChat(chatId);
+  return toSendOptions(choiceFor(chat, chat?.scope ?? ""), mode);
 }

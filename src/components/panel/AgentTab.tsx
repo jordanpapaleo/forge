@@ -1,12 +1,12 @@
 // The Agent tool: the commands the agent ran in the open chat, with output.
 import { useMemo } from "react";
-import { useChatStore } from "../../store/chat";
+import { useChatState } from "../../store/chats";
 import { useUIStore } from "../../store/ui";
 
 function useAgentSteps() {
   const entry = useUIStore((s) => s.history[s.index]);
   const chatId = entry.view === "chat" ? entry.chatId : null;
-  const turns = useChatStore((s) => (chatId ? s.chats[chatId]?.turns : undefined));
+  const turns = useChatState(chatId)?.turns;
   return useMemo(
     () => (turns ?? []).flatMap((t) => t.steps.filter((s) => s.kind === "Terminal")),
     [turns],

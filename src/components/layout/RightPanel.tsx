@@ -2,13 +2,16 @@
 // (W6). Each workspace keeps its own dock (tabs, groups, splits), width and
 // open state.
 import { Dock, type DockTab, type ToolDefinition, toolsFor } from "@jordanpapaleo/voltron-ui";
+import { chatTool } from "@jordanpapaleo/voltron-ui/chat";
 import { terminalTool } from "@jordanpapaleo/voltron-ui/terminal";
 import { useMemo } from "react";
 import { api } from "../../lib/api";
 import { useScopedQuery } from "../../lib/scoped-query";
 import { forgeTerminalBackend } from "../../lib/terminal";
+import { chatBackend, chatStore } from "../../store/chats";
 import { dockFor, FORGE_TOOL_CONFIG, FORGE_TOOLS } from "../../store/dock";
 import { useCurrentPanel } from "../../store/panel";
+import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { AgentTab } from "../panel/AgentTab";
@@ -77,8 +80,22 @@ export function RightPanel() {
         </Dock.Tab>
       ),
     };
-    return [terminalTool(options), dev, agent];
-  }, [workspaceKey, cwd, devCommand]);
+    // Voltron's Chat tool: each tab is one chat in this workspace.
+    // Offered once a workspace is open (its chats need a primary folder).
+    const chat = workspaceId
+      ? [
+          chatTool({
+            backend: chatBackend(),
+            store: chatStore(),
+            scope: workspaceId,
+            defaultFolder: cwd,
+            appName: "Forge",
+            onError: reportError,
+          }),
+        ]
+      : [];
+    return [...chat, terminalTool(options), dev, agent];
+  }, [workspaceKey, workspaceId, cwd, devCommand]);
   const tools = toolsFor("right", [...FORGE_TOOLS, ...sharedTools], FORGE_TOOL_CONFIG);
 
   const content = (tab: DockTab) => {

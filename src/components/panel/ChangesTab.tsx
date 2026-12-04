@@ -6,7 +6,7 @@ import type { FolderChangesView } from "../../bindings/FolderChangesView";
 import { api } from "../../lib/api";
 import { type ReviewRuntime, reviewLabel, startReview } from "../../lib/review";
 import { emitRefresh } from "../../lib/scoped-query";
-import { useChatStore } from "../../store/chat";
+import { useChatState } from "../../store/chats";
 import { reportError, useToastStore } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
 import { ContextMenu } from "../menu/ContextMenu";
@@ -24,7 +24,7 @@ const LETTER: Record<ChangeStatus, string> = {
 export function useChatTouchedPaths(): Set<string> {
   const entry = useUIStore((s) => s.history[s.index]);
   const chatId = entry.view === "chat" ? entry.chatId : null;
-  const turns = useChatStore((s) => (chatId ? s.chats[chatId]?.turns : undefined));
+  const turns = useChatState(chatId)?.turns;
   return useMemo(() => {
     const paths = new Set<string>();
     for (const t of turns ?? []) {

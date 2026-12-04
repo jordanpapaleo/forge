@@ -2,10 +2,17 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FolderChangesView } from "../../bindings/FolderChangesView";
-import { useChatStore } from "../../store/chat";
 import { useUIStore } from "../../store/ui";
 import { backend, handle } from "../../test/backend";
-import { unsigned, workspace } from "../../test/fixtures";
+import {
+  chat,
+  editStep,
+  loadChat,
+  turnDone,
+  unsigned,
+  userMsg,
+  workspace,
+} from "../../test/fixtures";
 import { FilesTab } from "./FilesTab";
 
 const changes: FolderChangesView[] = [
@@ -32,38 +39,14 @@ const changes: FolderChangesView[] = [
   },
 ];
 
-beforeEach(() => {
+beforeEach(async () => {
   useUIStore.getState().reset();
   useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
-  useChatStore.setState({
-    chats: {
-      c1: {
-        loaded: true,
-        buffer: [],
-        lastSeq: 0,
-        turns: [
-          {
-            status: "done",
-            liveThinking: "",
-            text: "",
-            liveText: "",
-            steps: [
-              {
-                id: "s",
-                kind: "Edited",
-                target: "/code/reno-fitness-lab/src/app.ts",
-                toolName: "Edit",
-                status: "Done",
-                linesAdded: 1,
-                linesRemoved: 0,
-                output: "",
-              },
-            ],
-          },
-        ],
-      },
-    },
-  });
+  await loadChat(chat(), [
+    userMsg("go", 1),
+    ...editStep(2, "/code/reno-fitness-lab/src/app.ts", 1, 0),
+    turnDone(4),
+  ]);
   handle("files_list", ({ folderId, dir }) => {
     if (folderId === "f2")
       return [{ name: "main.tf", relPath: "main.tf", isDir: false, ignored: false }];

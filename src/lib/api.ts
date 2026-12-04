@@ -1,18 +1,11 @@
-// Typed wrappers around Tauri commands — the UI's only path to Rust.
+// Typed wrappers around Forge's Tauri commands — the UI's only path to Rust.
 // Command errors arrive from Rust as plain strings; they are rethrown as Error.
+// Chats, agents, models and connections are Voltron's chat plugin's commands,
+// reached through its backend (`store/chats.ts`).
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import type { AgentsConfig } from "../bindings/AgentsConfig";
-import type { Attachment } from "../bindings/Attachment";
 import type { BranchInfo } from "../bindings/BranchInfo";
-import type { Chat } from "../bindings/Chat";
-import type { ClaudeStatus } from "../bindings/ClaudeStatus";
-import type { CodexStatus } from "../bindings/CodexStatus";
 import type { CommitResult } from "../bindings/CommitResult";
-import type { Connection } from "../bindings/Connection";
-import type { ConnectionCheck } from "../bindings/ConnectionCheck";
-import type { ConnectionDraft } from "../bindings/ConnectionDraft";
-import type { ConnectionView } from "../bindings/ConnectionView";
 import type { Entry } from "../bindings/Entry";
 import type { FileDiff } from "../bindings/FileDiff";
 import type { FolderChangesView } from "../bindings/FolderChangesView";
@@ -25,8 +18,6 @@ import type { Preview } from "../bindings/Preview";
 import type { PrSummary } from "../bindings/PrSummary";
 import type { PullRequest } from "../bindings/PullRequest";
 import type { ReviewComment } from "../bindings/ReviewComment";
-import type { SendOptions } from "../bindings/SendOptions";
-import type { StoredEvent } from "../bindings/StoredEvent";
 import type { Todo } from "../bindings/Todo";
 import type { TodoStatus } from "../bindings/TodoStatus";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
@@ -57,30 +48,6 @@ export const api = {
   folderSetReadOnly: (folderId: string, readOnly: boolean) =>
     invoke<WorkspaceView>("folder_set_read_only", { folderId, readOnly }),
 
-  chatsList: (workspaceId: string) => invoke<Chat[]>("chats_list", { workspaceId }),
-  chatCreate: (workspaceId: string, title: string) =>
-    invoke<Chat>("chat_create", { workspaceId, title }),
-  chatRename: (id: string, title: string) => invoke<null>("chat_rename", { id, title }),
-  chatDelete: (id: string) => invoke<null>("chat_delete", { id }),
-
-  chatSend: (chatId: string, text: string, attachments: Attachment[], options: SendOptions) =>
-    invoke<null>("chat_send", { chatId, text, attachments, options }),
-  chatStop: (chatId: string) => invoke<null>("chat_stop", { chatId }),
-  chatEvents: (chatId: string, afterSeq?: number) =>
-    invoke<StoredEvent[]>(
-      "chat_events",
-      afterSeq === undefined ? { chatId } : { chatId, afterSeq },
-    ),
-  attachmentSave: (chatId: string, mediaType: string, bytes: number[]) =>
-    invoke<Attachment>("attachment_save", { chatId, mediaType, bytes }),
-
-  chatSetRuntime: (chatId: string, runtime: string) =>
-    invoke<Chat>("chat_set_runtime", { chatId, runtime }),
-  codexStatus: () => invoke<CodexStatus>("codex_status"),
-  codexSignIn: () => invoke<CodexStatus>("codex_sign_in"),
-  codexSignInCancel: () => invoke<null>("codex_sign_in_cancel"),
-  codexSignInUrl: () => invoke<string | null>("codex_sign_in_url"),
-  claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
   todosList: (workspaceId: string, includeClosed: boolean) =>
     invoke<Todo[]>("todos_list", { workspaceId, includeClosed }),
   todoAdd: (workspaceId: string, item: NewTodo) => invoke<Todo>("todo_add", { workspaceId, item }),
@@ -88,18 +55,9 @@ export const api = {
     invoke<Todo>("todo_set_status", { id, status, note }),
   /** A folder picked as project notes: does it exist, and is it a Helm project? */
   notesInspect: (path: string) => invoke<NotesInspect>("notes_inspect", { path }),
-  connectionsList: () => invoke<ConnectionView[]>("connections_list"),
-  /** Lists an endpoint's models; never rejects for an unreachable endpoint. */
-  connectionTest: (draft: ConnectionDraft) => invoke<ConnectionCheck>("connection_test", { draft }),
-  /** A non-empty key goes to the Keychain; null keeps the saved one. */
-  connectionSave: (connection: Connection, key: string | null) =>
-    invoke<ConnectionView>("connection_save", { connection, key }),
-  connectionDelete: (id: string) => invoke<null>("connection_delete", { id }),
   /** A GitHub release document for Check for Updates (status + body; the backend follows redirects). */
   fetchUpdateDocument: (url: string) =>
     invoke<{ status: number; body: string }>("fetch_update_document", { url }),
-  agentsConfig: () => invoke<AgentsConfig>("agents_config"),
-  agentsReload: () => invoke<AgentsConfig>("agents_reload"),
 
   filesList: (folderId: string, dir: string | null) =>
     invoke<Entry[]>("files_list", { folderId, dir }),
@@ -115,8 +73,6 @@ export const api = {
   ghRecentPrs: (folderId: string) => invoke<PrSummary[]>("gh_recent_prs", { folderId }),
   ghReviewComments: (folderId: string, prUrl: string) =>
     invoke<ReviewComment[]>("gh_review_comments", { folderId, prUrl }),
-  chatSetPr: (chatId: string, number: number, url: string, prState: string) =>
-    invoke<null>("chat_set_pr", { chatId, number, url, prState }),
   ghCreatePr: (
     folderId: string,
     title: string,

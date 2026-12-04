@@ -25,10 +25,18 @@ it("a Rust error string surfaces as an Error with the same message", async () =>
   await expect(api.workspaceCreate(input)).rejects.toBeInstanceOf(Error);
 });
 
-it("chatsList passes the workspace id", async () => {
-  handle("chats_list", () => []);
-  await api.chatsList("w1");
-  expect(backend.calls).toEqual([{ cmd: "chats_list", args: { workspaceId: "w1" } }]);
+it("the chat plugin's commands are not Forge's (they moved to the chat backend)", () => {
+  for (const moved of [
+    "chatsList",
+    "chatCreate",
+    "chatSend",
+    "chatSetPr",
+    "codexStatus",
+    "connectionsList",
+    "agentsConfig",
+  ]) {
+    expect(api).not.toHaveProperty(moved);
+  }
 });
 
 it("settingsSet passes key and value", async () => {

@@ -1,13 +1,12 @@
 // Cross-model review: a chat on the *other* model family reviews a branch,
 // read-only (Ask mode), so the review isn't biased by the model that wrote it.
-import { useChatStore } from "../store/chat";
-import { useCodexStore } from "../store/codex";
+import { modelSources, toSendOptions } from "@jordanpapaleo/voltron-ui/chat";
+import { chatBackend, chatStore, findChat } from "../store/chats";
 import { reportError, useToastStore } from "../store/toast";
 import { useUIStore } from "../store/ui";
 import { useWorkspacesStore } from "../store/workspaces";
 import { api } from "./api";
 import { choiceFor } from "./choose";
-import { toSendOptions } from "./models";
 
 export type ReviewRuntime = "claude-code" | "codex";
 
@@ -33,7 +32,9 @@ export async function startReview(opts: {
   runtime: ReviewRuntime;
 }): Promise<string | null> {
   if (opts.runtime === "codex") {
-    const status = await useCodexStore.getState().load();
+    const source = modelSources(chatBackend());
+    await source.load({ onError: reportError });
+    const status = source.getState().codex;
     if (!status?.installed || !status.signedIn) {
       useToastStore
         .getState()
@@ -47,23 +48,22 @@ export async function startReview(opts: {
   try {
     const branch = await api.gitBranchInfo(opts.folderId);
     const base = branch.base ?? "main";
-    const source = opts.fromChatId
-      ? Object.values(useWorkspacesStore.getState().chatsByWorkspace)
-          .flat()
-          .find((c) => c.id === opts.fromChatId)
-      : undefined;
+    const from = opts.fromChatId ? findChat(opts.fromChatId) : undefined;
     const intent =
       (opts.fromChatId &&
-        useChatStore.getState().chats[opts.fromChatId]?.turns.find((t) => t.user)?.user?.text) ||
+        chatStore()
+          .getState()
+          .chats[opts.fromChatId]?.turns.find((t) => t.user)?.user?.text) ||
       "not given";
-    const title = `Review: ${source?.title ?? branch.branch ?? "changes"}`;
-    const created = await api.chatCreate(opts.workspaceId, title);
-    const chat = await api.chatSetRuntime(created.id, opts.runtime);
-    const ws = useWorkspacesStore.getState();
-    const existing = ws.chatsByWorkspace[opts.workspaceId] ?? [];
-    useWorkspacesStore.setState({
-      chatsByWorkspace: { ...ws.chatsByWorkspace, [opts.workspaceId]: [chat, ...existing] },
+    const title = `Review: ${from?.title ?? branch.branch ?? "changes"}`;
+    const created = await chatBackend().chatCreate({
+      scope: opts.workspaceId,
+      runtime: opts.runtime,
     });
+    const store = chatStore();
+    store.upsertChat(created);
+    await store.rename(created.id, title);
+    const chat = findChat(created.id) ?? { ...created, title };
     useUIStore
       .getState()
       .navigate({ view: "chat", workspaceId: opts.workspaceId, chatId: chat.id });
@@ -75,12 +75,7 @@ export async function startReview(opts: {
     const prompt = REVIEW_PROMPT.replaceAll("<base>", base)
       .replace("<intent>", intent)
       .replace("<path>", path);
-    await api.chatSend(
-      chat.id,
-      prompt,
-      [],
-      toSendOptions(choiceFor(chat, opts.workspaceId), "ask"),
-    );
+    await store.send(chat.id, prompt, [], toSendOptions(choiceFor(chat, opts.workspaceId), "ask"));
     return chat.id;
   } catch (e) {
     reportError("Couldn't start the review", e);

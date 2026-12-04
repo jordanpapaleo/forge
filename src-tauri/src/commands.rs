@@ -1,16 +1,14 @@
 //! Tauri commands. Each is a thin wrapper over `forge_core`; errors are
-//! returned to the UI as plain strings.
+//! returned to the UI as plain strings. Chat commands are the chat plugin's
+//! (`plugin:voltron-chat|…`).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use forge_core::connections::{self, Connection, ConnectionCheck, ConnectionDraft, ConnectionView};
-use forge_core::events::Attachment;
-use forge_core::store::{Chat, NewFolder, NewTodo, NewWorkspace, StoredEvent, Todo, TodoStatus};
-use forge_core::supervisor::SendOptions;
+use forge_core::family_theme;
+use forge_core::store::{NewFolder, NewTodo, NewWorkspace, Todo, TodoStatus};
 use forge_core::views::WorkspaceView;
-use forge_core::{attachments, family_theme};
 use tauri::{AppHandle, Manager, Runtime, State};
+use tauri_plugin_voltron_chat::Chats;
 
 use crate::state::AppState;
 
@@ -62,11 +60,13 @@ pub fn workspace_rename(state: State<'_, AppState>, id: String, name: String) ->
 #[tauri::command(async)]
 pub fn workspace_delete(
     state: State<'_, AppState>,
+    chats: State<'_, Chats>,
     terminals: State<'_, tauri_plugin_voltron_terminal::Terminals>,
     id: String,
 ) -> CmdResult<()> {
-    for chat in state.store.list_chats(&id).map_err(err)? {
-        state.supervisor.close_chat(&chat.id);
+    // Its chats, through the plugin (their to-dos go with the workspace).
+    for chat in chats.1.list_chats(&id).map_err(err)? {
+        chats.0.delete_chat(&chat.id)?;
     }
     // Its shells and dev server, and its folder watcher.
     terminals.0.close_scope(&id);
@@ -76,9 +76,13 @@ pub fn workspace_delete(
 
 /// After a folder change: idle agents in the workspace restart on their next
 /// message (resuming their session) so they see the new folders.
-fn workspace_changed(state: &AppState, workspace_id: &str) -> CmdResult<WorkspaceView> {
-    for chat in state.store.list_chats(workspace_id).map_err(err)? {
-        state.supervisor.close_if_idle(&chat.id);
+fn workspace_changed(
+    state: &AppState,
+    chats: &Chats,
+    workspace_id: &str,
+) -> CmdResult<WorkspaceView> {
+    for chat in chats.1.list_chats(workspace_id).map_err(err)? {
+        chats.0.close_if_idle(&chat.id);
     }
     Ok(state.store.get_workspace(workspace_id).map_err(err)?.into())
 }
@@ -86,33 +90,40 @@ fn workspace_changed(state: &AppState, workspace_id: &str) -> CmdResult<Workspac
 #[tauri::command(async)]
 pub fn workspace_update(
     state: State<'_, AppState>,
+    chats: State<'_, Chats>,
     id: String,
     input: NewWorkspace,
 ) -> CmdResult<WorkspaceView> {
     state.store.update_workspace(&id, input).map_err(err)?;
-    workspace_changed(&state, &id)
+    workspace_changed(&state, &chats, &id)
 }
 
 #[tauri::command(async)]
 pub fn folder_add(
     state: State<'_, AppState>,
+    chats: State<'_, Chats>,
     workspace_id: String,
     folder: NewFolder,
 ) -> CmdResult<WorkspaceView> {
     state.store.add_folder(&workspace_id, folder).map_err(err)?;
-    workspace_changed(&state, &workspace_id)
+    workspace_changed(&state, &chats, &workspace_id)
 }
 
 #[tauri::command(async)]
-pub fn folder_remove(state: State<'_, AppState>, folder_id: String) -> CmdResult<WorkspaceView> {
+pub fn folder_remove(
+    state: State<'_, AppState>,
+    chats: State<'_, Chats>,
+    folder_id: String,
+) -> CmdResult<WorkspaceView> {
     let workspace_id = state.store.folder_workspace(&folder_id).map_err(err)?;
     state.store.remove_folder(&folder_id).map_err(err)?;
-    workspace_changed(&state, &workspace_id)
+    workspace_changed(&state, &chats, &workspace_id)
 }
 
 #[tauri::command(async)]
 pub fn folder_set_read_only(
     state: State<'_, AppState>,
+    chats: State<'_, Chats>,
     folder_id: String,
     read_only: bool,
 ) -> CmdResult<WorkspaceView> {
@@ -121,32 +132,7 @@ pub fn folder_set_read_only(
         .store
         .set_folder_read_only(&folder_id, read_only)
         .map_err(err)?;
-    workspace_changed(&state, &workspace_id)
-}
-
-#[tauri::command(async)]
-pub fn chat_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    state.supervisor.close_chat(&id);
-    state.store.delete_chat(&id).map_err(err)
-}
-
-#[tauri::command(async)]
-pub fn chats_list(state: State<'_, AppState>, workspace_id: String) -> CmdResult<Vec<Chat>> {
-    state.store.list_chats(&workspace_id).map_err(err)
-}
-
-#[tauri::command(async)]
-pub fn chat_create(
-    state: State<'_, AppState>,
-    workspace_id: String,
-    title: String,
-) -> CmdResult<Chat> {
-    state.store.create_chat(&workspace_id, &title).map_err(err)
-}
-
-#[tauri::command(async)]
-pub fn chat_rename(state: State<'_, AppState>, id: String, title: String) -> CmdResult<()> {
-    state.store.rename_chat(&id, &title).map_err(err)
+    workspace_changed(&state, &chats, &workspace_id)
 }
 
 #[tauri::command(async)]
@@ -160,52 +146,6 @@ pub fn settings_set(state: State<'_, AppState>, key: String, value: String) -> C
 }
 
 #[tauri::command(async)]
-pub fn attachment_save(
-    state: State<'_, AppState>,
-    chat_id: String,
-    media_type: String,
-    bytes: Vec<u8>,
-) -> CmdResult<Attachment> {
-    attachments::save(
-        &state.data_dir.join("attachments"),
-        &chat_id,
-        &media_type,
-        &bytes,
-    )
-}
-
-#[tauri::command(async)]
-pub fn chat_send(
-    state: State<'_, AppState>,
-    chat_id: String,
-    text: String,
-    attachments: Vec<Attachment>,
-    options: SendOptions,
-) -> CmdResult<()> {
-    if attachments.len() > attachments::MAX_PER_MESSAGE {
-        return Err(format!(
-            "Attach at most {} images per message.",
-            attachments::MAX_PER_MESSAGE
-        ));
-    }
-    state.supervisor.send(&chat_id, &text, attachments, options)
-}
-
-#[tauri::command(async)]
-pub fn chat_stop(state: State<'_, AppState>, chat_id: String) -> CmdResult<()> {
-    state.supervisor.stop(&chat_id)
-}
-
-#[tauri::command(async)]
-pub fn chat_events(
-    state: State<'_, AppState>,
-    chat_id: String,
-    after_seq: Option<u64>,
-) -> CmdResult<Vec<StoredEvent>> {
-    state.store.list_events(&chat_id, after_seq).map_err(err)
-}
-
-#[tauri::command(async)]
 pub fn workspace_open_in_vscode(state: State<'_, AppState>, workspace_id: String) -> CmdResult<()> {
     let ws = state.store.get_workspace(&workspace_id).map_err(err)?;
     forge_core::vscode::open(
@@ -213,32 +153,6 @@ pub fn workspace_open_in_vscode(state: State<'_, AppState>, workspace_id: String
         &state.data_dir.join("workspaces"),
         &forge_core::env::login_path(),
     )
-}
-
-#[tauri::command(async)]
-pub fn claude_status() -> forge_core::runtime::claude::status::ClaudeStatus {
-    forge_core::runtime::claude::status::check(&forge_core::env::login_path())
-}
-
-/// Sets which agent runs a chat (`claude-code` or `codex`), before its first
-/// message.
-#[tauri::command(async)]
-pub fn chat_set_runtime(
-    state: State<'_, AppState>,
-    chat_id: String,
-    runtime: String,
-) -> CmdResult<forge_core::store::Chat> {
-    state
-        .store
-        .set_chat_runtime(&chat_id, &runtime)
-        .map_err(err)?;
-    state.store.get_chat(&chat_id).map_err(err)
-}
-
-/// Codex CLI status and the account's OpenAI models.
-#[tauri::command(async)]
-pub fn codex_status() -> forge_core::runtime::codex::status::CodexStatus {
-    forge_core::runtime::codex::status::check(&forge_core::env::login_path())
 }
 
 /// A workspace's To do items: open ones, or all with `include_closed`.
@@ -283,84 +197,6 @@ pub fn todo_set_status(
 #[tauri::command(async)]
 pub fn notes_inspect(path: String) -> forge_core::notes::NotesInspect {
     forge_core::notes::inspect(std::path::Path::new(&path))
-}
-
-/// Saved model connections (never their keys).
-#[tauri::command(async)]
-pub fn connections_list(state: State<'_, AppState>) -> Vec<ConnectionView> {
-    connections::views(&state.store, &*state.secrets)
-}
-
-/// Lists an endpoint's models. A typed key is used as is; without one, the
-/// saved key of `draft.id` while the address stays on its host. Never
-/// errors: a failure is `reachable: false`.
-#[tauri::command(async)]
-pub fn connection_test(state: State<'_, AppState>, draft: ConnectionDraft) -> ConnectionCheck {
-    let key = connections::key_for_test(&state.store, &*state.secrets, &draft);
-    connections::check(&draft, key.as_deref(), &forge_core::env::login_path())
-}
-
-/// Adds or replaces a connection; a non-empty `key` goes to the Keychain.
-#[tauri::command(async)]
-pub fn connection_save(
-    state: State<'_, AppState>,
-    connection: Connection,
-    key: Option<String>,
-) -> CmdResult<ConnectionView> {
-    let saved = connections::save(&state.store, &*state.secrets, connection, key)?;
-    let has_key =
-        saved.sign_in != connections::SignIn::None && state.secrets.get(&saved.id).is_some();
-    Ok(ConnectionView {
-        connection: saved,
-        has_key,
-    })
-}
-
-/// Removes a connection and its Keychain key.
-#[tauri::command(async)]
-pub fn connection_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    connections::delete(&state.store, &*state.secrets, &id)
-}
-
-/// Signs in with ChatGPT (`codex login` opens the browser), then re-checks.
-#[tauri::command(async)]
-pub fn codex_sign_in(
-    state: State<'_, AppState>,
-) -> CmdResult<forge_core::runtime::codex::status::CodexStatus> {
-    use forge_core::runtime::codex::status;
-    let path = forge_core::env::login_path();
-    let login = status::start_login(&path)?;
-    if let Some(old) = state.codex_login.lock().unwrap().replace(login.clone()) {
-        old.cancel();
-    }
-    let result = login.wait(status::LOGIN_WAIT);
-    {
-        let mut current = state.codex_login.lock().unwrap();
-        if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &login)) {
-            current.take();
-        }
-    }
-    result?;
-    Ok(status::check(&path))
-}
-
-/// Cancels the sign-in in progress.
-#[tauri::command(async)]
-pub fn codex_sign_in_cancel(state: State<'_, AppState>) {
-    if let Some(login) = state.codex_login.lock().unwrap().take() {
-        login.cancel();
-    }
-}
-
-/// The sign-in page of the sign-in in progress (in case the browser didn't open).
-#[tauri::command(async)]
-pub fn codex_sign_in_url(state: State<'_, AppState>) -> Option<String> {
-    state
-        .codex_login
-        .lock()
-        .unwrap()
-        .as_ref()
-        .and_then(|l| l.url())
 }
 
 fn folder_path(state: &AppState, folder_id: &str) -> CmdResult<PathBuf> {
@@ -518,34 +354,6 @@ pub fn workspace_unwatch(state: State<'_, AppState>, workspace_id: String) -> Cm
     Ok(())
 }
 
-fn agents_scan<R: Runtime>(
-    app: &AppHandle<R>,
-) -> CmdResult<forge_core::agents_config::AgentsConfig> {
-    let home = app.path().home_dir().map_err(err)?;
-    Ok(forge_core::agents_config::scan(
-        &home.join(".agents"),
-        &home.join(".claude"),
-    ))
-}
-
-#[tauri::command(async)]
-pub fn agents_config<R: Runtime>(
-    app: AppHandle<R>,
-) -> CmdResult<forge_core::agents_config::AgentsConfig> {
-    agents_scan(&app)
-}
-
-/// Restarts idle chats so their next message reloads ~/.agents. Busy chats
-/// pick it up when they next start.
-#[tauri::command(async)]
-pub fn agents_reload<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, AppState>,
-) -> CmdResult<forge_core::agents_config::AgentsConfig> {
-    state.supervisor.close_idle_chats();
-    agents_scan(&app)
-}
-
 /// `gh` on the login PATH (a missing path reads as "not installed").
 fn gh_bin() -> PathBuf {
     forge_core::env::which("gh", &forge_core::env::login_path())
@@ -590,6 +398,7 @@ pub fn gh_review_comments(
 
 /// Opens a PR for the folder's branch and, when a chat is given, links them.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn gh_create_pr(
     state: State<'_, AppState>,
     folder_id: String,
@@ -598,6 +407,7 @@ pub fn gh_create_pr(
     draft: bool,
     base: Option<String>,
     chat_id: Option<String>,
+    chats: State<'_, Chats>,
 ) -> CmdResult<Option<forge_core::github::PullRequest>> {
     let folder = folder_path(&state, &folder_id)?;
     // A PR needs the branch on the remote.
@@ -608,13 +418,30 @@ pub fn gh_create_pr(
     forge_core::github::create_pr(&folder, &gh_bin(), &title, &body, draft, base.as_deref())?;
     let pr = forge_core::github::pr_for_branch(&folder, &gh_bin())?;
     if let (Some(chat), Some(pr)) = (chat_id, &pr) {
-        let state_name = format!("{:?}", pr.state);
-        state
-            .store
-            .set_chat_pr(&chat, pr.number as i64, &pr.url, &state_name)
-            .map_err(err)?;
+        // The chat's PR badge lives in its `extra` (`chat_set_extra` updates
+        // it). The PR exists either way, so a chat that is gone (or a failed
+        // write) doesn't turn this into an error.
+        if let Err(e) = link_pr(&chats.1, &chat, pr) {
+            eprintln!("forge: couldn't link the PR to chat {chat}: {e}");
+        }
     }
     Ok(pr)
+}
+
+/// Merges the PR's number, URL and state into the chat's `extra`.
+fn link_pr(
+    chats: &tauri_plugin_voltron_chat::store::ChatStore,
+    chat_id: &str,
+    pr: &forge_core::github::PullRequest,
+) -> CmdResult<()> {
+    let mut extra = chats.get_chat(chat_id).map_err(err)?.extra;
+    if !extra.is_object() {
+        extra = serde_json::json!({});
+    }
+    extra["prNumber"] = pr.number.into();
+    extra["prUrl"] = pr.url.clone().into();
+    extra["prState"] = format!("{:?}", pr.state).into();
+    chats.set_extra(chat_id, &extra).map_err(err)
 }
 
 #[tauri::command(async)]
@@ -679,17 +506,52 @@ pub fn gh_sign_in(
         })
 }
 
-/// Updates a chat's linked PR state (e.g. after it merges).
-#[tauri::command(async)]
-pub fn chat_set_pr(
-    state: State<'_, AppState>,
-    chat_id: String,
-    number: i64,
-    url: String,
-    pr_state: String,
-) -> CmdResult<()> {
-    state
-        .store
-        .set_chat_pr(&chat_id, number, &url, &pr_state)
-        .map_err(err)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_core::github::{PrState, PullRequest};
+    use tauri_plugin_voltron_chat::store::ChatStore;
+
+    fn pr() -> PullRequest {
+        PullRequest {
+            number: 142,
+            title: "t".into(),
+            url: "https://x/pull/142".into(),
+            state: PrState::Open,
+            head: "h".into(),
+            base: "main".into(),
+            author: "a".into(),
+            additions: 0,
+            deletions: 0,
+            changed_files: 0,
+            review_decision: None,
+            updated_at: String::new(),
+            checks: Vec::new(),
+            reviews: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn linking_a_pr_merges_it_into_the_chats_extra() {
+        let dir = tempfile::tempdir().unwrap();
+        let chats = ChatStore::open(&dir.path().join("chats.sqlite")).unwrap();
+        let chat = chats.create_chat("w", "claude-code", None, &[]).unwrap();
+        chats
+            .set_extra(&chat.id, &serde_json::json!({"review": true}))
+            .unwrap();
+        link_pr(&chats, &chat.id, &pr()).unwrap();
+        assert_eq!(
+            chats.get_chat(&chat.id).unwrap().extra,
+            serde_json::json!({"review": true, "prNumber": 142,
+                "prUrl": "https://x/pull/142", "prState": "Open"})
+        );
+    }
+
+    #[test]
+    fn linking_a_pr_to_a_chat_that_is_gone_is_an_error_gh_create_pr_ignores() {
+        let dir = tempfile::tempdir().unwrap();
+        let chats = ChatStore::open(&dir.path().join("chats.sqlite")).unwrap();
+        // `gh_create_pr` logs this and still returns the PR.
+        assert!(link_pr(&chats, "gone", &pr()).is_err());
+    }
 }
