@@ -1,3 +1,21 @@
+## v2.0.0 — 2026-12-05
+
+- chore(release): accept an exact version (./release.sh X.Y.Z)
+- chore(brand): new app icon and favicon
+- feat(center): main area is a Dock with Terminal under +; .md files open in MarkdownEditor
+- feat(code): library To do, Files and Editor tools; safe file saving; no main-panel controls
+- feat(nav): shared back/forward history; content fills its container
+- feat(settings): shared Typography and Settings order; New workspace icon
+- feat(layout): left panel is a Voltron Dock
+- refactor(panel): side-panel tools come from Voltron; drop Agent, Browser, Dev server
+- feat(chat): use Voltron's shared chat plugin and Chat view
+- feat(terminal): use Voltron's shared Terminal tool and plugin
+- feat(layout): right panel Dock per workspace, shared status, flexible panels
+- refactor(settings): build Settings from Voltron's SettingsDialog
+- feat(panes): show the main area as a Voltron pane
+- refactor(nav): show the Forge name with Voltron's Nav.Title
+- feat(layout): adopt Voltron UI frame, side panels and nav
+
 ## v0.4.0 — 2026-12-02
 
 - feat: Compact conversation from the Usage tab
