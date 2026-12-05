@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: ./release.sh [patch|minor|major] [--dry-run]
+# Usage: ./release.sh [patch|minor|major|X.Y.Z] [--dry-run]
 # --dry-run runs the preflight checks, prints the version it would release,
 # and stops before touching anything.
 # Bumps version, generates changelog, commits, tags, builds a signed .dmg,
@@ -12,8 +12,9 @@ DRY_RUN=
 for ARG in "$@"; do
   case "$ARG" in
     patch|minor|major) BUMP=$ARG ;;
+    [0-9]*.[0-9]*.[0-9]*) BUMP=$ARG ;;
     --dry-run) DRY_RUN=1 ;;
-    *) echo "Usage: $0 [patch|minor|major] [--dry-run]"; exit 1 ;;
+    *) echo "Usage: $0 [patch|minor|major|X.Y.Z] [--dry-run]"; exit 1 ;;
   esac
 done
 
@@ -71,6 +72,7 @@ fi
 NEXT_VERSION=$(node -e '
   const [major, minor, patch] = require("./package.json").version.split(".").map(Number);
   const bump = process.argv[1];
+  if (/^\d+\.\d+\.\d+$/.test(bump)) { console.log(bump); process.exit(0); }
   console.log(bump === "major" ? `${major + 1}.0.0` : bump === "minor" ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`);
 ' "$BUMP")
 
