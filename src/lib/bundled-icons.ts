@@ -55,6 +55,8 @@ export const BUNDLED_ICON_NAMES = [
   "link",
   "lock",
   "map-pin",
+  "play",
+  "square-full",
   "pen",
   "plus",
   "code-branch",

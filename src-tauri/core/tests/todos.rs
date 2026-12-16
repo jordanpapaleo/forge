@@ -15,7 +15,7 @@ fn setup() -> (tempfile::TempDir, Store, String, String) {
             model_override: None,
             dev_command: None,
             require_signed: false,
-            notes: None,
+            notes: Vec::new(),
         })
         .unwrap();
     // Chats live in Voltron's chat store, so this is just an id.

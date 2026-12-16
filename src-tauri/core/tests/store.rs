@@ -27,7 +27,7 @@ fn ws(name: &str, paths: Vec<PathBuf>) -> NewWorkspace {
         model_override: None,
         dev_command: None,
         require_signed: false,
-        notes: None,
+        notes: Vec::new(),
     }
 }
 
@@ -157,7 +157,50 @@ fn reopen_db_keeps_data_and_user_version_matches_migrations() {
     }
     let store = Store::open(&db).unwrap();
     assert_eq!(store.list_workspaces().unwrap().len(), 1);
-    assert_eq!(store.schema_version().unwrap(), 7);
+    assert_eq!(store.schema_version().unwrap(), 8);
+}
+
+#[test]
+fn upgrading_moves_the_one_notes_folder_into_the_list() {
+    use forge_core::store::ProjectNotes;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("forge.db");
+    let notes = folder(&dir, "notes");
+    {
+        // A version-7 database with one linked notes folder.
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        for sql in [
+            include_str!("../migrations/001_init.sql"),
+            include_str!("../migrations/002_chat_events.sql"),
+            include_str!("../migrations/003_git_github.sql"),
+            include_str!("../migrations/004_chat_connection.sql"),
+            include_str!("../migrations/005_project_notes.sql"),
+            include_str!("../migrations/006_todos.sql"),
+            include_str!("../migrations/007_todos_chat_unlinked.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(&format!(
+            "INSERT INTO workspaces(id, name, created_at, updated_at, notes_path, notes_helm)
+               VALUES ('W1', 'RFL', 't', 't', '{}', 1);
+             INSERT INTO workspaces(id, name, created_at, updated_at) VALUES ('W2', 'Bare', 't', 't');
+             PRAGMA user_version = 7;",
+            notes.display()
+        ))
+        .unwrap();
+    }
+    let store = Store::open(&db).unwrap();
+    let list = store.list_workspaces().unwrap();
+    let rfl = list.iter().find(|w| w.id == "W1").unwrap();
+    assert_eq!(
+        rfl.notes,
+        vec![ProjectNotes {
+            path: notes,
+            helm: true
+        }]
+    );
+    assert!(!rfl.pinned);
+    assert!(list.iter().find(|w| w.id == "W2").unwrap().notes.is_empty());
 }
 
 #[test]
@@ -211,7 +254,7 @@ fn update_workspace_renames_and_syncs_folders_in_one_go() {
                 model_override: None,
                 dev_command: None,
                 require_signed: false,
-                notes: None,
+                notes: Vec::new(),
             },
         )
         .unwrap();
@@ -261,24 +304,178 @@ fn a_workspace_keeps_its_project_notes_and_can_drop_them() {
     let app = folder(&dir, "app");
     let notes = folder(&dir, "notes");
     let mut input = ws("RFL", vec![app]);
-    input.notes = Some(ProjectNotes {
+    input.notes = vec![ProjectNotes {
         path: notes.clone(),
         helm: true,
-    });
+    }];
     let w = store.create_workspace(input.clone()).unwrap();
     assert_eq!(
         w.notes,
-        Some(ProjectNotes {
+        vec![ProjectNotes {
             path: notes.clone(),
             helm: true
-        })
+        }]
     );
-    input.notes = None;
+    input.notes = Vec::new();
     let w = store.update_workspace(&w.id, input.clone()).unwrap();
-    assert_eq!(w.notes, None);
-    input.notes = Some(ProjectNotes {
+    assert!(w.notes.is_empty());
+    input.notes = vec![ProjectNotes {
         path: "relative/notes".into(),
         helm: false,
-    });
+    }];
     assert!(store.update_workspace(&w.id, input).is_err());
+}
+
+#[test]
+fn a_workspace_keeps_several_notes_folders_in_order() {
+    use forge_core::store::ProjectNotes;
+    let (dir, store) = temp_store();
+    let app = folder(&dir, "app");
+    let plan = folder(&dir, "plan");
+    let docs = folder(&dir, "docs");
+    let mut input = ws("RFL", vec![app]);
+    input.notes = vec![
+        ProjectNotes {
+            path: plan.clone(),
+            helm: true,
+        },
+        ProjectNotes {
+            path: docs.clone(),
+            helm: false,
+        },
+    ];
+    let w = store.create_workspace(input.clone()).unwrap();
+    let paths: Vec<_> = w.notes.iter().map(|n| n.path.clone()).collect();
+    assert_eq!(paths, vec![plan.clone(), docs.clone()]);
+    // Reordered and one dropped: the list is replaced as given.
+    input.notes = vec![ProjectNotes {
+        path: docs.clone(),
+        helm: false,
+    }];
+    let w = store.update_workspace(&w.id, input).unwrap();
+    assert_eq!(
+        w.notes,
+        vec![ProjectNotes {
+            path: docs,
+            helm: false
+        }]
+    );
+    // Deleting the workspace drops its notes folders.
+    store.delete_workspace(&w.id).unwrap();
+    assert!(store.list_workspaces().unwrap().is_empty());
+}
+
+#[test]
+fn workspaces_can_be_reordered_by_hand() {
+    let (dir, store) = temp_store();
+    let a = store
+        .create_workspace(ws("A", vec![folder(&dir, "a")]))
+        .unwrap();
+    let b = store
+        .create_workspace(ws("B", vec![folder(&dir, "b")]))
+        .unwrap();
+    let c = store
+        .create_workspace(ws("C", vec![folder(&dir, "c")]))
+        .unwrap();
+    store
+        .reorder_workspaces(&[c.id.clone(), a.id.clone(), b.id.clone()])
+        .unwrap();
+    let names: Vec<_> = store
+        .list_workspaces()
+        .unwrap()
+        .into_iter()
+        .map(|w| w.name)
+        .collect();
+    assert_eq!(names, vec!["C", "A", "B"]);
+    // A new workspace goes to the end.
+    store
+        .create_workspace(ws("D", vec![folder(&dir, "d")]))
+        .unwrap();
+    let names: Vec<_> = store
+        .list_workspaces()
+        .unwrap()
+        .into_iter()
+        .map(|w| w.name)
+        .collect();
+    assert_eq!(names, vec!["C", "A", "B", "D"]);
+}
+
+#[test]
+fn pinned_workspaces_list_first_and_unpinning_restores_their_place() {
+    let (dir, store) = temp_store();
+    let a = store
+        .create_workspace(ws("A", vec![folder(&dir, "a")]))
+        .unwrap();
+    store
+        .create_workspace(ws("B", vec![folder(&dir, "b")]))
+        .unwrap();
+    let c = store
+        .create_workspace(ws("C", vec![folder(&dir, "c")]))
+        .unwrap();
+    assert!(!a.pinned);
+    store.set_workspace_pinned(&c.id, true).unwrap();
+    let list = store.list_workspaces().unwrap();
+    let names: Vec<_> = list.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, vec!["C", "A", "B"]);
+    assert!(list[0].pinned);
+    store.set_workspace_pinned(&c.id, false).unwrap();
+    let names: Vec<_> = store
+        .list_workspaces()
+        .unwrap()
+        .into_iter()
+        .map(|w| w.name)
+        .collect();
+    assert_eq!(names, vec!["A", "B", "C"]);
+    assert!(store.set_workspace_pinned("nope", true).is_err());
+}
+
+#[test]
+fn an_older_forge_resetting_the_version_does_not_break_the_upgrade() {
+    use forge_core::store::ProjectNotes;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("forge.db");
+    let notes = folder(&dir, "notes");
+    let mut input = ws("RFL", vec![folder(&dir, "app")]);
+    input.notes = vec![ProjectNotes {
+        path: notes.clone(),
+        helm: false,
+    }];
+    {
+        let store = Store::open(&db).unwrap();
+        store.create_workspace(input).unwrap();
+    }
+    // Forge 2.0.0 knows 7 migrations and wrote that back over 8, keeping
+    // the old notes column filled in as it did.
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(&format!(
+            "UPDATE workspaces SET notes_path = '{}', notes_helm = 0; PRAGMA user_version = 7;",
+            notes.display()
+        ))
+        .unwrap();
+    }
+    let store = Store::open(&db).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 8);
+    let w = &store.list_workspaces().unwrap()[0];
+    // The notes folder is not copied a second time.
+    assert_eq!(
+        w.notes,
+        vec![ProjectNotes {
+            path: notes,
+            helm: false
+        }]
+    );
+}
+
+#[test]
+fn opening_never_lowers_a_newer_forges_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("forge.db");
+    Store::open(&db).unwrap();
+    {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch("PRAGMA user_version = 99;").unwrap();
+    }
+    let store = Store::open(&db).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 99);
 }

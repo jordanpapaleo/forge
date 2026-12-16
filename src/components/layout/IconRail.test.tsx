@@ -55,3 +55,18 @@ it("Expand reopens the left panel and focuses the Workspaces window", async () =
   expect(useUIStore.getState().flyoutWorkspaceId).toBeNull();
   focus.mockRestore();
 });
+
+it("a workspace whose dev server is running shows it on its tile", async () => {
+  const { useDevServers } = await import("../../store/dev-servers");
+  useDevServers.setState({ running: { w2: "s1" } });
+  render(<IconRail />);
+  expect(screen.getByRole("button", { name: "jp" })).toHaveAttribute(
+    "title",
+    "jp · 0 folders · dev server running",
+  );
+  expect(screen.getByRole("button", { name: "reno-fitness-lab" })).toHaveAttribute(
+    "title",
+    "reno-fitness-lab · 2 folders",
+  );
+  useDevServers.setState({ running: {} });
+});

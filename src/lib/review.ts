@@ -1,14 +1,13 @@
 // Cross-model review: a chat on the *other* model family reviews a branch,
 // read-only (Ask mode), so the review isn't biased by the model that wrote it.
 import { modelSources, toSendOptions } from "@jordanpapaleo/voltron-ui/chat";
+import type { ReviewRuntime } from "@jordanpapaleo/voltron-ui/code";
 import { chatBackend, chatStore, findChat } from "../store/chats";
 import { reportError, useToastStore } from "../store/toast";
 import { useUIStore } from "../store/ui";
 import { useWorkspacesStore } from "../store/workspaces";
 import { api } from "./api";
 import { choiceFor } from "./choose";
-
-export type ReviewRuntime = "claude-code" | "codex";
 
 export const REVIEW_PROMPT = `Review the repository at <path>.
 Review the changes on this branch as a skeptical senior engineer. Compare against the base branch and include uncommitted changes (run \`git diff <base>...HEAD\` and \`git diff HEAD\`).
@@ -18,10 +17,6 @@ Intent: <intent>`;
 /** The reviewer for a chat: the family that didn't write it. */
 export function otherRuntime(runtime: string): ReviewRuntime {
   return runtime === "codex" ? "claude-code" : "codex";
-}
-
-export function reviewLabel(runtime: ReviewRuntime) {
-  return runtime === "codex" ? "Review with OpenAI…" : "Review with Claude…";
 }
 
 /** Opens a review chat and sends the review prompt. Returns its id, or null. */

@@ -3,6 +3,7 @@
 // Chats, agents, models and connections are Voltron's chat plugin's commands,
 // reached through its backend (`store/chats.ts`).
 
+import type { TerminalSession } from "@jordanpapaleo/voltron-ui/code";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import type { BranchInfo } from "../bindings/BranchInfo";
 import type { CommitResult } from "../bindings/CommitResult";
@@ -40,6 +41,11 @@ export const api = {
     invoke<WorkspaceView>("workspace_update", { id, input }),
   workspaceRename: (id: string, name: string) => invoke<null>("workspace_rename", { id, name }),
   workspaceDelete: (id: string) => invoke<null>("workspace_delete", { id }),
+  /** Sets the workspace list order (ids, top first). */
+  workspaceReorder: (ids: string[]) => invoke<null>("workspace_reorder", { ids }),
+  /** Pins a workspace to the top of the list, or unpins it. */
+  workspaceSetPinned: (id: string, pinned: boolean) =>
+    invoke<null>("workspace_set_pinned", { id, pinned }),
   workspaceOpenInVscode: (workspaceId: string) =>
     invoke<null>("workspace_open_in_vscode", { workspaceId }),
   folderAdd: (workspaceId: string, folder: NewFolder) =>
@@ -99,7 +105,7 @@ export const api = {
   ) => invoke<PullRequest | null>("gh_create_pr", { folderId, title, body, draft, base, chatId }),
   ghSignIn: (workspaceId: string, host: string) =>
     /** Starts `gh auth login` in a shared-terminal session; the UI shows it in a Terminal tab. */
-    invoke<{ id: string; title: string }>("gh_sign_in", { workspaceId, host }),
+    invoke<TerminalSession>("gh_sign_in", { workspaceId, host }),
   gitPush: (folderId: string) => invoke<boolean>("git_push", { folderId }),
   gitBranchInfo: (folderId: string) => invoke<BranchInfo>("git_branch_info", { folderId }),
   gitCommitsSince: (folderId: string, base: string) =>

@@ -57,6 +57,18 @@ pub fn workspace_rename(state: State<'_, AppState>, id: String, name: String) ->
     state.store.rename_workspace(&id, &name).map_err(err)
 }
 
+/// Sets the workspace list order (ids top first).
+#[tauri::command(async)]
+pub fn workspace_reorder(state: State<'_, AppState>, ids: Vec<String>) -> CmdResult<()> {
+    state.store.reorder_workspaces(&ids).map_err(err)
+}
+
+/// Pins a workspace to the top of the list, or unpins it.
+#[tauri::command(async)]
+pub fn workspace_set_pinned(state: State<'_, AppState>, id: String, pinned: bool) -> CmdResult<()> {
+    state.store.set_workspace_pinned(&id, pinned).map_err(err)
+}
+
 #[tauri::command(async)]
 pub fn workspace_delete(
     state: State<'_, AppState>,
@@ -64,14 +76,25 @@ pub fn workspace_delete(
     terminals: State<'_, tauri_plugin_voltron_terminal::Terminals>,
     id: String,
 ) -> CmdResult<()> {
-    // Its chats, through the plugin (their to-dos go with the workspace).
-    for chat in chats.1.list_chats(&id).map_err(err)? {
+    delete_workspace_cascade(&state.store, &chats, &terminals.0, &state.watchers, &id)
+}
+
+/// Deletes a workspace with everything scoped to it: its chats (through the
+/// plugin, so their events and to-dos go too), its shells and dev server, and
+/// its folder watcher. Other workspaces are untouched.
+pub(crate) fn delete_workspace_cascade(
+    store: &forge_core::store::Store,
+    chats: &Chats,
+    terminals: &tauri_plugin_voltron_terminal::pty::PtyManager,
+    watchers: &std::sync::Mutex<std::collections::HashMap<String, forge_core::watch::Watcher>>,
+    id: &str,
+) -> CmdResult<()> {
+    for chat in chats.1.list_chats(id).map_err(err)? {
         chats.0.delete_chat(&chat.id)?;
     }
-    // Its shells and dev server, and its folder watcher.
-    terminals.0.close_scope(&id);
-    state.watchers.lock().unwrap().remove(&id);
-    state.store.delete_workspace(&id).map_err(err)
+    terminals.close_scope(id);
+    watchers.lock().unwrap().remove(id);
+    store.delete_workspace(id).map_err(err)
 }
 
 /// After a folder change: idle agents in the workspace restart on their next
@@ -606,7 +629,7 @@ mod tests {
                 model_override: None,
                 dev_command: None,
                 require_signed: false,
-                notes: None,
+                notes: Vec::new(),
             })
             .unwrap()
     }
@@ -645,5 +668,103 @@ mod tests {
         let chats = ChatStore::open(&dir.path().join("chats.sqlite")).unwrap();
         // `gh_create_pr` logs this and still returns the PR.
         assert!(link_pr(&chats, "gone", &pr()).is_err());
+    }
+
+    // ---- Deleting a workspace (CONF-2) ----
+
+    struct NoSink;
+    impl tauri_plugin_voltron_chat::supervisor::Sink for NoSink {
+        fn event(&self, _: &str, _: &tauri_plugin_voltron_chat::store::StoredEvent) {}
+        fn chat(&self, _: &tauri_plugin_voltron_chat::store::Chat) {}
+        fn access(&self, _: &str, _: &tauri_plugin_voltron_chat::supervisor::AccessRequest) {}
+        fn access_resolved(&self, _: &str, _: &str) {}
+    }
+    impl tauri_plugin_voltron_terminal::pty::TermSink for NoSink {
+        fn output(&self, _: &str, _: &str, _: u64) {}
+        fn exit(&self, _: &str, _: Option<i32>) {}
+    }
+
+    #[test]
+    fn delete_workspace_cascade_removes_scoped_chats_and_events_only() {
+        use std::sync::Arc;
+        use tauri_plugin_voltron_chat::events::ChatEvent;
+        use tauri_plugin_voltron_terminal::pty::{OpenSpec, PtyManager};
+        let dir = tempfile::tempdir().unwrap();
+        let store = forge_core::store::Store::open(&dir.path().join("forge.db")).unwrap();
+        let workspace = |name: &str| {
+            store
+                .create_workspace(NewWorkspace {
+                    name: name.into(),
+                    folders: vec![NewFolder {
+                        path: dir.path().to_path_buf(),
+                        read_only: false,
+                    }],
+                    model_override: None,
+                    dev_command: None,
+                    require_signed: false,
+                    notes: Vec::new(),
+                })
+                .unwrap()
+                .id
+        };
+        let (gone, kept) = (workspace("Gone"), workspace("Kept"));
+        let chat_store = Arc::new(ChatStore::open(&dir.path().join("chats.sqlite")).unwrap());
+        let supervisor = tauri_plugin_voltron_chat::supervisor::Supervisor::new(
+            chat_store.clone(),
+            Arc::new(NoSink),
+            Arc::new(tauri_plugin_voltron_chat::hooks::DefaultHooks),
+        );
+        let chats = Chats(Arc::new(supervisor), chat_store.clone());
+        let said = ChatEvent::TextDone { text: "hi".into() };
+        let mut ids = std::collections::HashMap::new();
+        for ws in [&gone, &kept] {
+            let a = chat_store
+                .create_chat(ws, "claude-code", None, &[])
+                .unwrap();
+            let b = chat_store.create_chat(ws, "codex", None, &[]).unwrap();
+            for c in [&a, &b] {
+                chat_store.append_event(&c.id, &said).unwrap();
+            }
+            ids.insert(ws.clone(), [a.id, b.id]);
+        }
+        let terminals = PtyManager::new(Arc::new(NoSink));
+        // No `sleep 300` is left behind, even if an assertion fails.
+        struct CloseAll<'a>(&'a PtyManager);
+        impl Drop for CloseAll<'_> {
+            fn drop(&mut self) {
+                self.0.close_all();
+            }
+        }
+        let _cleanup = CloseAll(&terminals);
+        let open = |scope: &str| {
+            terminals
+                .open(OpenSpec {
+                    scope: scope.into(),
+                    cwd: dir.path().to_path_buf(),
+                    command: Some("sleep 300".into()),
+                    shell: Some("/bin/sh".into()),
+                    path_env: "/usr/bin:/bin".into(),
+                })
+                .unwrap()
+        };
+        let (shell_gone, shell_kept) = (open(&gone), open(&kept));
+        let watchers = std::sync::Mutex::new(std::collections::HashMap::new());
+
+        delete_workspace_cascade(&store, &chats, &terminals, &watchers, &gone).unwrap();
+
+        assert!(store.get_workspace(&gone).is_err(), "workspace kept");
+        assert!(chat_store.list_chats(&gone).unwrap().is_empty());
+        for id in &ids[&gone] {
+            assert!(chat_store.get_chat(id).is_err());
+            assert!(chat_store.events_after(id, 0).unwrap().is_empty());
+        }
+        assert!(store.get_workspace(&kept).is_ok());
+        assert_eq!(chat_store.list_chats(&kept).unwrap().len(), 2);
+        for id in &ids[&kept] {
+            assert_eq!(chat_store.events_after(id, 0).unwrap().len(), 1);
+        }
+        assert!(terminals.list(&gone).is_empty());
+        assert_eq!(terminals.list(&kept).len(), 1);
+        let _ = (shell_gone, shell_kept);
     }
 }

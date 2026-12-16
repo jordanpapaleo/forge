@@ -1,7 +1,7 @@
 import { onRefresh } from "../lib/scoped-query";
 import { emit } from "../test/backend";
 import { chat, prChat, seedChats, stored, turnDone } from "../test/fixtures";
-import { findChat, listenToChats, prOf, setChatPr } from "./chats";
+import { findChat, listenToChats, prOf, prToExtra, setChatPr } from "./chats";
 
 const chatEvent = (chatId: string, event: ReturnType<typeof stored>) =>
   emit("voltron-chat://event", { chatId, event });
@@ -66,4 +66,35 @@ it("a chat's PR lives in its extra; linking one keeps the other keys", async () 
     extra: { other: 1, prNumber: 8, prUrl: "v", prState: "Draft" },
   });
   expect(prOf(findChat("c1"))).toEqual({ number: 8, url: "v", state: "Draft" });
+});
+
+it("prOf rejects unknown prState", () => {
+  // Persisted metadata is untrusted: a state that isn't a PrState reads as unknown.
+  expect(prOf(prChat({ prNumber: 7, prUrl: "u", prState: "Reopened" }))?.state).toBeNull();
+  expect(prOf(chat({ extra: { prNumber: 7, prState: 3 } }))?.state).toBeNull();
+  for (const state of ["Open", "Draft", "Merged", "Closed"]) {
+    expect(prOf(prChat({ prNumber: 7, prUrl: "u", prState: state }))?.state).toBe(state);
+  }
+});
+
+it("prToExtra round-trips through prOf and keeps the other keys", () => {
+  const pr = { number: 9, url: "https://x/pull/9", state: "Merged" as const };
+  const extra = prToExtra({ review: true }, pr);
+  expect(extra).toEqual({
+    review: true,
+    prNumber: 9,
+    prUrl: "https://x/pull/9",
+    prState: "Merged",
+  });
+  expect(prOf(chat({ extra }))).toEqual(pr);
+  expect(prToExtra(null, { ...pr, url: null, state: null })).toEqual({
+    prNumber: 9,
+    prUrl: null,
+    prState: null,
+  });
+});
+
+it("PR_STATES lists every PrState (checked at compile time too)", async () => {
+  const { PR_STATES } = await import("./chats");
+  expect([...PR_STATES].sort()).toEqual(["Closed", "Draft", "Merged", "Open"]);
 });

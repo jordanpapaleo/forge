@@ -85,15 +85,19 @@ jobs:
             exit 1
           fi
 
-          # Stable names only (no versioned duplicates on the Release)
-          cp "${deb[0]}" Forge_amd64.deb
-          cp "${rpm[0]}" Forge_amd64.rpm
-          cp "${appimage[0]}" Forge_amd64.AppImage
+          # Versioned names, matching the .dmg (e.g. Forge_2.0.1_amd64.deb)
+          VERSION="${TAG#v}"
+          DEB="Forge_${VERSION}_amd64.deb"
+          RPM="Forge_${VERSION}_amd64.rpm"
+          APPIMAGE="Forge_${VERSION}_amd64.AppImage"
+          cp "${deb[0]}" "$DEB"
+          cp "${rpm[0]}" "$RPM"
+          cp "${appimage[0]}" "$APPIMAGE"
 
           gh release upload "$TAG" \
-            Forge_amd64.deb Forge_amd64.rpm Forge_amd64.AppImage \
+            "$DEB" "$RPM" "$APPIMAGE" \
             --repo "$GITHUB_REPOSITORY" --clobber
-          printf 'Uploaded:\n  Forge_amd64.deb\n  Forge_amd64.rpm\n  Forge_amd64.AppImage\n'
+          printf 'Uploaded:\n  %s\n  %s\n  %s\n' "$DEB" "$RPM" "$APPIMAGE"
 
           # Add Linux to this tag's updater manifest. --clobber replaces
           # latest.json on $TAG only; older GitHub releases are untouched.
@@ -104,7 +108,7 @@ jobs:
                 --merge latest.json \
                 --platform linux-x86_64 \
                 --signature "$sig" \
-                --asset Forge_amd64.AppImage
+                --asset "$APPIMAGE"
               gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber
               echo "Added linux-x86_64 to latest.json on $TAG"
             else

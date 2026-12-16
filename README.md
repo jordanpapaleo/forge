@@ -7,9 +7,8 @@ changes panel, a terminal, and pull requests.
 
 ## Install
 
-**macOS (Apple Silicon):** download the
-[latest `.dmg`](../../releases/latest/download/Forge_aarch64.dmg) from the
-[Releases](../../releases) page, open it, and drag Forge to Applications.
+**macOS (Apple Silicon):** download
+`Forge_<version>_aarch64.dmg` from the [latest release](../../releases/latest), open it, and drag Forge to Applications.
 
 With Homebrew:
 

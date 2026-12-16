@@ -17,11 +17,17 @@ import { api } from "../../lib/api";
 import { sendOptionsFor } from "../../lib/choose";
 import { codeScope, forgeCodeBackend, forgeTodoBackend } from "../../lib/code-backend";
 import { startReview } from "../../lib/review";
-import { emitRefresh, onRefresh, useScopedQuery } from "../../lib/scoped-query";
+import {
+  emitRefresh,
+  onRefresh,
+  type RefreshOptions,
+  useScopedQuery,
+} from "../../lib/scoped-query";
 import { forgeTerminalBackend, openTerminalTab } from "../../lib/terminal";
-import { chatBackend, chatStore, findChat, prOf, setChatPr } from "../../store/chats";
+import { chatBackend, chatStore, findChat, prOf, prToExtra, setChatPr } from "../../store/chats";
 import { dockFor, FORGE_TOOL_CONFIG } from "../../store/dock";
 import { openPanel, useCurrentPanel } from "../../store/panel";
+import { useSettingsStore } from "../../store/settings";
 import { reportError, useToastStore } from "../../store/toast";
 import { useNavEntry, useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
@@ -55,6 +61,13 @@ export function RightPanel() {
   const reloadTodos = todos.reload;
   const workspace = useWorkspacesStore((s) => s.workspaces.find((w) => w.id === workspaceId));
   const changedCount = (changes.data ?? []).reduce((n, f) => n + f.changes.files.length, 0);
+  // One git scan per refresh, shared by the badge, Files and Changes.
+  const changesData = changes.data;
+  const reloadChanges = changes.reload;
+  const sharedChanges = useMemo(
+    () => ({ data: changesData, reload: reloadChanges }),
+    [changesData, reloadChanges],
+  );
   const { workspaceKey } = useCurrentPanel();
   const scopeLabel = useScopeLabel();
   const cwd = workspace?.folders[0]?.path;
@@ -75,9 +88,18 @@ export function RightPanel() {
   );
   const changesBadge = changedCount > 0 ? `+${changedCount}` : undefined;
 
+  // New chats start on the workspace's model override, else the app's default.
+  const modelOverride = workspace?.modelOverride ?? null;
+  const appDefault = useSettingsStore((s) => s.defaultModel);
+
   // Voltron's shared Terminal (a shell per tab) and Chat.
   const sharedTools = useMemo<ToolDefinition[]>(() => {
-    const options = { backend: forgeTerminalBackend, scope: workspaceKey, cwd };
+    const options = {
+      backend: forgeTerminalBackend,
+      scope: workspaceKey,
+      cwd,
+      onError: reportError,
+    };
     // Voltron's Chat tool: each tab is one chat in this workspace.
     // Offered once a workspace is open (its chats need a primary folder).
     const chat = workspaceId
@@ -89,17 +111,18 @@ export function RightPanel() {
             defaultFolder: cwd,
             appName: "Forge",
             onError: reportError,
+            view: { modelDefaults: [modelOverride, appDefault] },
           }),
         ]
       : [];
     return [...chat, terminalTool(options)];
-  }, [workspaceKey, workspaceId, cwd]);
+  }, [workspaceKey, workspaceId, cwd, modelOverride, appDefault]);
 
   // Voltron's Files, Changes, PR, Usage and To do, on Forge's git/gh/files and
   // To do commands.
   const codeTools = useMemo<ToolDefinition[]>(() => {
     const base = { backend: forgeCodeBackend, scope, onError: reportError, refreshKey };
-    const refresh = (options?: { force?: boolean }) => {
+    const refresh = (options?: RefreshOptions) => {
       if (workspaceId) emitRefresh(workspaceId, options);
     };
     const openChat = (id: string) => {
@@ -124,7 +147,7 @@ export function RightPanel() {
         toolServer: "forge",
       }),
       // Files opens files in the Editor (split beside the tree the first time).
-      filesTool({ ...base, touchedPaths }),
+      filesTool({ ...base, touchedPaths, changes: sharedChanges }),
       // A save refreshes the workspace, so Changes and the file markers update.
       editorTool({ ...base, onChanged: () => refresh() }),
       usageTool({
@@ -138,6 +161,8 @@ export function RightPanel() {
       changesTool({
         ...base,
         touchedPaths,
+        // Its commit refreshes the workspace (onChanged), which reloads these.
+        changes: sharedChanges,
         requireSigned: workspace?.requireSigned ?? false,
         badge: changesBadge,
         onInfo: showInfo,
@@ -163,7 +188,7 @@ export function RightPanel() {
           if (!c) return;
           chatStore().upsertChat({
             ...c,
-            extra: { ...(c.extra ?? {}), prNumber: pr.number, prUrl: pr.url, prState: pr.state },
+            extra: prToExtra(c.extra, { number: pr.number, url: pr.url, state: pr.state }),
           });
         },
         // Keep the linked chat's PR badge in step with the PR's real state.
@@ -190,6 +215,7 @@ export function RightPanel() {
     touchedPaths,
     refreshKey,
     changesBadge,
+    sharedChanges,
     openTodos,
     reloadTodos,
   ]);

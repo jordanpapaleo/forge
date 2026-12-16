@@ -6,6 +6,7 @@ import {
   FileChangedError,
   type TodoBackend,
 } from "@jordanpapaleo/voltron-ui/code";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { WorkspaceView } from "../bindings/WorkspaceView";
 import { api } from "./api";
@@ -26,6 +27,9 @@ export const forgeCodeBackend: CodeBackend = {
     await api.fileOpenInVscode(folderId, path);
   },
   revealItemInDir: (path) => revealItemInDir(path),
+  // Markdown preview images, served by Rust's `forge-file` scheme from the
+  // workspace folders only (KEEP IN SYNC with `workspace_files::SCHEME`).
+  fileAssetUrl: (path) => convertFileSrc(path, "forge-file"),
   gitChanges: api.gitChanges,
   gitFileDiff: api.gitFileDiff,
   gitCommitPush: api.gitCommitPush,
@@ -33,10 +37,7 @@ export const forgeCodeBackend: CodeBackend = {
   gitBranchInfo: api.gitBranchInfo,
   gitCommitsSince: api.gitCommitsSince,
   ghStatus: api.ghStatus,
-  ghSignIn: async (workspaceId, host) => {
-    const s = await api.ghSignIn(workspaceId, host);
-    return { id: s.id, title: s.title };
-  },
+  ghSignIn: api.ghSignIn,
   ghPr: api.ghPr,
   ghRecentPrs: api.ghRecentPrs,
   ghReviewComments: api.ghReviewComments,

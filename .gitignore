@@ -13,7 +13,3 @@ sign.sh
 releases/**/*.tar.gz
 releases/**/*.sig
 releases/**/*.app
-# Unversioned duplicate of the versioned .dmg, made only so the Homebrew cask
-# has a stable download URL. The versioned copy in the same directory is the
-# one that gets committed.
-releases/**/Forge_aarch64.dmg

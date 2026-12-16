@@ -90,29 +90,31 @@ function GitHubPill() {
   );
 }
 
-/** The workspace's project notes (a Helm project or any folder): reveals it. */
-function NotesPill() {
+/** No notes folders: a stable empty list for the selector. */
+const NO_NOTES: never[] = [];
+
+/** The workspace's project notes folders (Helm projects or any folder): each reveals its folder. */
+function NotesPills() {
   const entry = useNavEntry((e) => e);
   const workspaceId = entry.view === "home" ? null : entry.workspaceId;
   const notes = useWorkspacesStore(
-    (s) => s.workspaces.find((w) => w.id === workspaceId)?.notes ?? null,
+    (s) => s.workspaces.find((w) => w.id === workspaceId)?.notes ?? NO_NOTES,
   );
-  if (!notes) return null;
-  const label = `${notes.helm ? "Helm" : "Notes"} · ${notes.name}`;
-  return (
+  return notes.map((n) => (
     <StatusPill
-      tone={notes.exists ? "ok" : "warning"}
-      label={label}
+      key={n.path}
+      tone={n.exists ? "ok" : "warning"}
+      label={`${n.helm ? "Helm" : "Notes"} · ${n.name}`}
       title={
-        notes.exists
-          ? `Project notes: ${notes.path} — show in Finder`
-          : `Project notes folder missing: ${notes.path}`
+        n.exists
+          ? `Project notes: ${n.path} — show in Finder`
+          : `Project notes folder missing: ${n.path}`
       }
       onClick={() =>
-        revealItemInDir(notes.path).catch((e) => reportError("Couldn't show the notes folder", e))
+        revealItemInDir(n.path).catch((e) => reportError("Couldn't show the notes folder", e))
       }
     />
-  );
+  ));
 }
 
 function OpenInVsCode() {
@@ -150,7 +152,7 @@ export function AppToolbar({ trailing }: { trailing?: React.ReactNode }) {
       <Toolbar.DragRegion>
         <Breadcrumb />
       </Toolbar.DragRegion>
-      <NotesPill />
+      <NotesPills />
       <GitHubPill />
       <OpenInVsCode />
       {trailing}

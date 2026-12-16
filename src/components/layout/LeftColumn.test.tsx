@@ -1,11 +1,27 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useDevServers } from "../../store/dev-servers";
 import { useUIStore } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 import { chat, prChat, workspace } from "../../test/fixtures";
 import { LeftColumn } from "./LeftColumn";
 
+const term = vi.hoisted(() => {
+  let next = 0;
+  return {
+    open: vi.fn(async () => ({ id: `s${++next}` })),
+    close: vi.fn(async () => {}),
+    exists: vi.fn(async () => true),
+    onExit: () => () => {},
+  };
+});
+vi.mock("../../lib/terminal", () => ({
+  forgeTerminalBackend: term,
+  openTerminalTab: vi.fn(),
+}));
+
 beforeEach(() => {
+  useDevServers.setState({ running: {} });
   useUIStore.getState().reset();
   useWorkspacesStore.setState({ workspaces: [], chatsByWorkspace: {}, expanded: {} });
 });
@@ -19,15 +35,34 @@ it("empty state shows the brand, actions and only the New workspace action", asy
   expect(useUIStore.getState().newWorkspaceOpen).toBe(true);
 });
 
-it("a workspace row expands to show folder chips and chats", async () => {
+it("a workspace row expands to show its chats; its folders show on hovering the count", async () => {
   useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: { w1: [chat()] } });
   render(<LeftColumn />);
-  const row = screen.getByRole("button", { name: /reno-fitness-lab.*2 folders/ });
+  const row = screen.getByRole("button", { name: "reno-fitness-lab" });
   expect(row).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(row);
   expect(row).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByText("rfl-infra")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /OAuth consent screen/ })).toBeInTheDocument();
+  // Only the count shows, not each folder.
+  expect(screen.queryByText("rfl-infra")).not.toBeInTheDocument();
+  const count = screen.getByRole("button", { name: "2 folders" });
+  await userEvent.hover(count);
+  const list = screen.getByRole("group", { name: "Folders in reno-fitness-lab" });
+  expect(within(list).getByText("rfl-infra")).toBeInTheDocument();
+  expect(within(list).getByText("reno-fitness-lab")).toBeInTheDocument();
+  await userEvent.unhover(count);
+  expect(screen.queryByRole("group", { name: /Folders in/ })).not.toBeInTheDocument();
+});
+
+it("clicking the folder count keeps the list open until clicked again", async () => {
+  useWorkspacesStore.setState({ workspaces: [workspace()] });
+  render(<LeftColumn />);
+  const count = screen.getByRole("button", { name: "2 folders" });
+  await userEvent.click(count);
+  await userEvent.unhover(count);
+  expect(screen.getByRole("group", { name: "Folders in reno-fitness-lab" })).toBeInTheDocument();
+  await userEvent.click(count);
+  expect(screen.queryByRole("group", { name: /Folders in/ })).not.toBeInTheDocument();
 });
 
 it("the active chat is marked current and clicking a chat navigates", async () => {
@@ -61,6 +96,7 @@ it("a running chat shows a spinner and a missing folder shows a warning", () => 
   render(<LeftColumn />);
   const row = screen.getByRole("button", { name: /OAuth consent screen/ });
   expect(within(row).getByLabelText("Working")).toBeInTheDocument();
+  fireEvent.mouseEnter(screen.getByRole("button", { name: "2 folders" }));
   expect(screen.getByTitle("Folder missing: /code/rfl-infra")).toBeInTheDocument();
 });
 
@@ -150,4 +186,56 @@ it("a workspace whose chats haven't loaded yet renders without looping", () => {
   useWorkspacesStore.setState({ workspaces: [workspace()], chatsByWorkspace: {} });
   render(<LeftColumn />);
   expect(screen.getByText(workspace().name)).toBeInTheDocument();
+});
+
+describe("dev server", () => {
+  it("a workspace without a dev command shows no play button", () => {
+    useWorkspacesStore.setState({ workspaces: [workspace()] });
+    render(<LeftColumn />);
+    expect(screen.queryByRole("button", { name: /dev server/ })).not.toBeInTheDocument();
+  });
+
+  it("play starts the server; the row then shows stop, which stops it", async () => {
+    useWorkspacesStore.setState({ workspaces: [workspace({ devCommand: "npm run dev" })] });
+    render(<LeftColumn />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Start dev server for reno-fitness-lab" }),
+    );
+    expect(term.open).toHaveBeenCalledWith(expect.objectContaining({ command: "npm run dev" }));
+    const stop = await screen.findByRole("button", {
+      name: "Stop dev server for reno-fitness-lab",
+    });
+    await userEvent.click(stop);
+    expect(term.close).toHaveBeenCalled();
+    expect(
+      await screen.findByRole("button", { name: "Start dev server for reno-fitness-lab" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("order", () => {
+  it("pinned workspaces show a pin", () => {
+    useWorkspacesStore.setState({
+      workspaces: [workspace({ pinned: true }), workspace({ id: "w2", name: "api" })],
+    });
+    render(<LeftColumn />);
+    expect(screen.getAllByLabelText("Pinned")).toHaveLength(1);
+  });
+
+  it("dragging a workspace onto another moves it there", () => {
+    const moveWorkspace = vi.fn(async () => {});
+    useWorkspacesStore.setState({
+      workspaces: [workspace(), workspace({ id: "w2", name: "api" })],
+      moveWorkspace,
+    });
+    render(<LeftColumn />);
+    const api = screen.getByRole("button", { name: "api" }).closest("[draggable]") as HTMLElement;
+    const rfl = screen
+      .getByRole("button", { name: "reno-fitness-lab" })
+      .closest("[draggable]") as HTMLElement;
+    fireEvent.dragStart(api);
+    fireEvent.dragOver(rfl, { clientY: -1 });
+    fireEvent.drop(rfl, { clientY: -1 });
+    expect(moveWorkspace).toHaveBeenCalledWith("w2", "w1", "before");
+  });
 });

@@ -106,7 +106,7 @@ mod tests {
     use tauri_plugin_voltron_chat::hooks::ChatHooks;
     use tauri_plugin_voltron_chat::store::ChatStatus;
 
-    /// A forge.db with a workspace, a chat left running with two events, a
+    /// A forge.db with a workspace, a chat left running mid-turn, a
     /// saved connection and v0.2.0's gateway setting.
     fn forge_db(dir: &Path) -> (PathBuf, Store) {
         let path = dir.join("forge.db");
@@ -114,12 +114,19 @@ mod tests {
         drop(store);
         let conn = rusqlite::Connection::open(&path).unwrap();
         let text = serde_json::to_string(&ChatEvent::TextDone { text: "hi".into() }).unwrap();
+        let user = serde_json::to_string(&ChatEvent::UserMessage {
+            text: "fix it".into(),
+            queued: false,
+            attachments: vec![],
+        })
+        .unwrap();
         conn.execute_batch(&format!(
             "INSERT INTO workspaces(id, name, created_at, updated_at) VALUES ('w', 'w', 't', 't');
              INSERT INTO chats(id, workspace_id, title, runtime, runtime_session_id, status, created_at, updated_at, pr_number, pr_url, pr_state)
                VALUES ('c1', 'w', 'Fix it', 'claude-code', 'sess-1', 'running', 't0', 't1', 7, 'https://x/pull/7', 'Open');
-             INSERT INTO chat_events(chat_id, seq, at, event) VALUES ('c1', 1, 't0', '{text}');
-             INSERT INTO chat_events(chat_id, seq, at, event) VALUES ('c1', 2, 't1', '{text}');
+             INSERT INTO chat_events(chat_id, seq, at, event) VALUES ('c1', 1, 't0', '{user}');
+             INSERT INTO chat_events(chat_id, seq, at, event) VALUES ('c1', 2, 't0', '{text}');
+             INSERT INTO chat_events(chat_id, seq, at, event) VALUES ('c1', 3, 't1', '{text}');
              INSERT INTO settings(key, value) VALUES ('gateway.url', 'https://gw.example.com');"
         ))
         .unwrap();
@@ -143,12 +150,12 @@ mod tests {
         assert_eq!(chat.status, ChatStatus::Idle);
         assert_eq!(chat.extra["prNumber"], 7);
         assert_eq!(chat.extra["prState"], "Open");
-        // Its two events, then the stopped turn end.
+        // Its three events (the open turn), then the stopped turn end.
         let events = chats.events_after("c1", 0).unwrap();
-        assert_eq!(events.len(), 3);
+        assert_eq!(events.len(), 4);
         assert_eq!(events[1].event, ChatEvent::TextDone { text: "hi".into() });
         assert!(matches!(
-            events[2].event,
+            events[3].event,
             ChatEvent::TurnFinished { stopped: true, .. }
         ));
         // The gateway became a connection, and that reached the chat store.
@@ -163,7 +170,7 @@ mod tests {
         // Next launch: nothing more is copied, and nothing is lost.
         assert_eq!(migrate_chats(&forge, &db, &chats).unwrap(), 0);
         assert_eq!(chats.list_chats("w").unwrap().len(), 1);
-        assert_eq!(chats.events_after("c1", 0).unwrap().len(), 3);
+        assert_eq!(chats.events_after("c1", 0).unwrap().len(), 4);
     }
 
     #[test]

@@ -4,6 +4,10 @@ import type { NotesView } from "./NotesView";
 
 export type WorkspaceView = { id: string, name: string, folders: Array<FolderView>, modelOverride: string | null, devCommand: string | null, requireSigned: boolean, 
 /**
- * The project notes folder, if linked.
+ * The project notes folders, in order.
  */
-notes: NotesView | null, };
+notes: Array<NotesView>, 
+/**
+ * Listed above the unpinned workspaces.
+ */
+pinned: boolean, };

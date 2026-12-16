@@ -81,7 +81,7 @@ it("read-only and remove work per folder; create sends them", async () => {
     modelOverride: null,
     devCommand: null,
     requireSigned: false,
-    notes: null,
+    notes: [],
   });
   expect(useUIStore.getState().newWorkspaceOpen).toBe(false);
 });
@@ -123,7 +123,7 @@ describe("editing an existing workspace", () => {
   });
 
   it("Save sends the edited workspace and closes", async () => {
-    updateWorkspace.mockResolvedValue(undefined);
+    updateWorkspace.mockResolvedValue(true);
     render(<NewWorkspaceDialog />);
     await userEvent.clear(screen.getByLabelText("Name"));
     await userEvent.type(screen.getByLabelText("Name"), "RFL");
@@ -139,13 +139,23 @@ describe("editing an existing workspace", () => {
       modelOverride: null,
       devCommand: null,
       requireSigned: false,
-      notes: null,
+      notes: [],
     });
     expect(useUIStore.getState().editingWorkspaceId).toBeNull();
   });
 
+  it("Save stays open when the user keeps unsaved edits in a dropped folder", async () => {
+    updateWorkspace.mockResolvedValue(false);
+    render(<NewWorkspaceDialog />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove rfl-infra" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateWorkspace).toHaveBeenCalled();
+    expect(useUIStore.getState().editingWorkspaceId).toBe("w1");
+    expect(screen.getByRole("button", { name: "Save" })).toBeVisible();
+  });
+
   it("a workspace can pick its own default model", async () => {
-    updateWorkspace.mockResolvedValue(undefined);
+    updateWorkspace.mockResolvedValue(true);
     render(<NewWorkspaceDialog />);
     await userEvent.click(screen.getByRole("button", { name: "Default model: App default" }));
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5.5" }));
@@ -165,9 +175,9 @@ describe("editing an existing workspace", () => {
 });
 
 describe("dev server command", () => {
-  it("has no field, and editing keeps the saved value", async () => {
+  it("editing shows the saved command and saves a change, trimmed", async () => {
     const { workspace } = await import("../../test/fixtures");
-    const updateWorkspace = vi.fn().mockResolvedValue(undefined);
+    const updateWorkspace = vi.fn().mockResolvedValue(true);
     useUIStore.getState().reset();
     useUIStore.getState().editWorkspace("w1");
     useWorkspacesStore.setState({
@@ -175,12 +185,25 @@ describe("dev server command", () => {
       updateWorkspace,
     });
     render(<NewWorkspaceDialog />);
-    expect(screen.queryByLabelText("Dev server command")).toBeNull();
+    const field = screen.getByLabelText("Dev server command");
+    expect(field).toHaveValue("npm run dev");
+    await userEvent.clear(field);
+    await userEvent.type(field, "  npm start ");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateWorkspace).toHaveBeenCalledWith(
       "w1",
-      expect.objectContaining({ devCommand: "npm run dev" }),
+      expect.objectContaining({ devCommand: "npm start" }),
     );
+  });
+
+  it("an empty command is saved as none", async () => {
+    createWorkspace.mockResolvedValue({ id: "w1" });
+    render(<NewWorkspaceDialog />);
+    await userEvent.type(screen.getByLabelText("Name"), "RFL");
+    await addFolders(["/code/app"]);
+    await userEvent.type(screen.getByLabelText("Dev server command"), "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ devCommand: null }));
   });
 });
 
@@ -212,15 +235,15 @@ describe("project notes", () => {
     });
     await fill();
     pick.mockResolvedValueOnce("/notes/forge");
-    await userEvent.click(screen.getByRole("button", { name: "Choose notes folder…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add notes folder…" }));
     expect(await screen.findByText("Helm · Forge")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "This is a Helm project" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Helm project: forge" })).toBeChecked();
     expect(pick).toHaveBeenLastCalledWith(
-      expect.objectContaining({ directory: true, multiple: false }),
+      expect.objectContaining({ directory: true, multiple: true }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(createWorkspace).toHaveBeenCalledWith(
-      expect.objectContaining({ notes: { path: "/notes/forge", helm: true } }),
+      expect.objectContaining({ notes: [{ path: "/notes/forge", helm: true }] }),
     );
   });
 
@@ -229,25 +252,79 @@ describe("project notes", () => {
     handle("notes_inspect", () => ({ exists: true, helmName: null }));
     await fill();
     pick.mockResolvedValueOnce("/notes/plain");
-    await userEvent.click(screen.getByRole("button", { name: "Choose notes folder…" }));
-    const box = await screen.findByRole("checkbox", { name: "This is a Helm project" });
+    await userEvent.click(screen.getByRole("button", { name: "Add notes folder…" }));
+    const box = await screen.findByRole("checkbox", { name: "Helm project: plain" });
     expect(box).not.toBeChecked();
     expect(screen.getByText("/notes/plain")).toBeInTheDocument();
     await userEvent.click(box);
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(createWorkspace).toHaveBeenCalledWith(
-      expect.objectContaining({ notes: { path: "/notes/plain", helm: true } }),
+      expect.objectContaining({ notes: [{ path: "/notes/plain", helm: true }] }),
     );
   });
 
-  it("Remove unlinks the notes folder", async () => {
+  it("several notes folders can be linked; a repeat is ignored", async () => {
+    createWorkspace.mockResolvedValue({ id: "w1" });
+    handle("notes_inspect", ({ path }) => ({
+      exists: true,
+      helmName: path === "/notes/forge" ? "Forge" : null,
+    }));
+    await fill();
+    pick.mockResolvedValueOnce(["/notes/forge", "/docs/specs"]);
+    await userEvent.click(screen.getByRole("button", { name: "Add notes folder…" }));
+    await screen.findByText("Helm · Forge");
+    pick.mockResolvedValueOnce(["/docs/specs"]);
+    await userEvent.click(screen.getByRole("button", { name: "Add notes folder…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notes: [
+          { path: "/notes/forge", helm: true },
+          { path: "/docs/specs", helm: false },
+        ],
+      }),
+    );
+  });
+
+  it("Remove unlinks one notes folder", async () => {
     createWorkspace.mockResolvedValue({ id: "w1" });
     handle("notes_inspect", () => ({ exists: true, helmName: "Forge" }));
     await fill();
     pick.mockResolvedValueOnce("/notes/forge");
-    await userEvent.click(screen.getByRole("button", { name: "Choose notes folder…" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Remove notes folder" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add notes folder…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove notes folder forge" }));
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ notes: null }));
+    expect(createWorkspace).toHaveBeenCalledWith(expect.objectContaining({ notes: [] }));
+  });
+
+  it("editing keeps the linked notes folders", async () => {
+    const { workspace } = await import("../../test/fixtures");
+    const updateWorkspace = vi.fn().mockResolvedValue(true);
+    useUIStore.getState().reset();
+    useUIStore.getState().editWorkspace("w1");
+    useWorkspacesStore.setState({
+      workspaces: [
+        workspace({
+          notes: [
+            { path: "/notes/forge", exists: true, helm: true, name: "Forge" },
+            { path: "/docs/specs", exists: true, helm: false, name: "specs" },
+          ],
+        }),
+      ],
+      updateWorkspace,
+    });
+    render(<NewWorkspaceDialog />);
+    expect(screen.getByText("Helm · Forge")).toBeInTheDocument();
+    expect(screen.getByText("specs")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateWorkspace).toHaveBeenCalledWith(
+      "w1",
+      expect.objectContaining({
+        notes: [
+          { path: "/notes/forge", helm: true },
+          { path: "/docs/specs", helm: false },
+        ],
+      }),
+    );
   });
 });

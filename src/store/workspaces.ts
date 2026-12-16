@@ -42,12 +42,20 @@ interface WorkspacesStore {
   /** Replaces one chat row (status/title changes from the runtime). */
   upsertChat: (chat: Chat) => void;
   renameWorkspace: (id: string, name: string) => Promise<void>;
-  updateWorkspace: (id: string, input: NewWorkspace) => Promise<void>;
+  /** Saves the workspace; false when the user kept unsaved edits in a dropped folder. */
+  updateWorkspace: (id: string, input: NewWorkspace) => Promise<boolean>;
   deleteWorkspace: (id: string) => Promise<void>;
   addFolders: (workspaceId: string, paths: string[]) => Promise<void>;
   removeFolder: (folderId: string) => Promise<void>;
   setFolderReadOnly: (folderId: string, readOnly: boolean) => Promise<void>;
   renameChat: (chatId: string, title: string) => Promise<void>;
+  /**
+   * Moves a workspace before or after another one and saves the order. Dropped
+   * among the pinned workspaces it is pinned; among the others, unpinned.
+   */
+  moveWorkspace: (id: string, targetId: string, where: "before" | "after") => Promise<void>;
+  /** Pins a workspace to the top of the list, or unpins it. */
+  setPinned: (id: string, pinned: boolean) => Promise<void>;
   deleteChat: (workspaceId: string, chatId: string) => Promise<void>;
 }
 
@@ -103,7 +111,15 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
     await api.workspaceRename(id, trimmed);
     set({ workspaces: get().workspaces.map((w) => (w.id === id ? { ...w, name: trimmed } : w)) });
   },
-  updateWorkspace: async (id, input) => replaceWorkspace(await api.workspaceUpdate(id, input)),
+  updateWorkspace: async (id, input) => {
+    const kept = new Set(input.folders.map((f) => f.path));
+    const dropped = (get().workspaces.find((w) => w.id === id)?.folders ?? [])
+      .filter((f) => !kept.has(f.path))
+      .map((f) => f.id);
+    if (!(await confirmDropFolders(id, dropped))) return false;
+    replaceWorkspace(await api.workspaceUpdate(id, input));
+    return true;
+  },
   deleteWorkspace: async (id) => {
     // Its Files editor goes with it: ask about unsaved edits before deleting.
     if (!(await confirmDiscardUnsaved(confirmDialog, id))) return;
@@ -122,7 +138,11 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
       replaceWorkspace(await api.folderAdd(workspaceId, { path, readOnly: false }));
     }
   },
-  removeFolder: async (folderId) => replaceWorkspace(await api.folderRemove(folderId)),
+  removeFolder: async (folderId) => {
+    const workspaceId = get().workspaces.find((w) => w.folders.some((f) => f.id === folderId))?.id;
+    if (workspaceId && !(await confirmDropFolders(workspaceId, [folderId]))) return;
+    replaceWorkspace(await api.folderRemove(folderId));
+  },
   setFolderReadOnly: async (folderId, readOnly) =>
     replaceWorkspace(await api.folderSetReadOnly(folderId, readOnly)),
   renameChat: async (chatId, title) => {
@@ -133,7 +153,38 @@ export const useWorkspacesStore = create<WorkspacesStore>((set, get) => ({
     leaveDeletedChat(workspaceId, chatId);
   },
   upsertChat: (chat) => chatStore().upsertChat(chat),
+  moveWorkspace: async (id, targetId, where) => {
+    if (id === targetId) return;
+    const list = get().workspaces;
+    const moving = list.find((w) => w.id === id);
+    const target = list.find((w) => w.id === targetId);
+    if (!moving || !target) return;
+    const rest = list.filter((w) => w.id !== id);
+    const at = rest.indexOf(target) + (where === "after" ? 1 : 0);
+    const moved = { ...moving, pinned: target.pinned };
+    set({ workspaces: pinnedFirst([...rest.slice(0, at), moved, ...rest.slice(at)]) });
+    if (moved.pinned !== moving.pinned) await api.workspaceSetPinned(id, moved.pinned);
+    await api.workspaceReorder(get().workspaces.map((w) => w.id));
+  },
+  setPinned: async (id, pinned) => {
+    await api.workspaceSetPinned(id, pinned);
+    // Pinning leaves the saved order alone, so an unpinned workspace goes
+    // back to its place: the backend's list has the order to show.
+    set({ workspaces: await api.workspacesList() });
+  },
 }));
+
+/** Pinned workspaces first; otherwise the order is kept. */
+function pinnedFirst(list: WorkspaceView[]): WorkspaceView[] {
+  return [...list.filter((w) => w.pinned), ...list.filter((w) => !w.pinned)];
+}
+
+/**
+ * Removing a folder unmounts its Files editors, dropping their edits: true
+ * when none of `folderIds` has unsaved edits, or the user discards them.
+ */
+const confirmDropFolders = (workspaceId: string, folderIds: string[]) =>
+  confirmDiscardUnsaved(confirmDialog, workspaceId, { folderIds });
 
 /** After a chat is deleted: if it was open, show its workspace. */
 export function leaveDeletedChat(workspaceId: string, chatId: string) {

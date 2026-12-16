@@ -89,35 +89,129 @@ it("the context meter opens the Usage tool", async () => {
   expect(usePanelStore.getState().byWorkspace.w1).toMatchObject({ tab: "usage", open: true });
 });
 
-it("Open on a command the agent ran opens a new Terminal tab running it", async () => {
-  await show(chat(), [
-    userMsg("go", 1),
-    stored(2, {
-      type: "stepStarted",
-      stepId: "s1",
-      kind: "Terminal",
-      target: "npm test",
-      toolName: "Bash",
-    }),
-    stored(3, {
-      type: "stepFinished",
-      stepId: "s1",
-      status: "Done",
-      linesAdded: 0,
-      linesRemoved: 0,
-      outputExcerpt: "ok",
-    }),
-    turnDone(4),
-  ]);
-  await userEvent.click(screen.getByRole("button", { name: "Open npm test in Terminal" }));
-  expect(usePanelStore.getState().byWorkspace.w1).toMatchObject({ open: true });
-  const tabs = Object.values(dockFor("w1").getState().groups).flatMap((g) => g.tabs);
-  expect(tabs).toContainEqual(
-    expect.objectContaining({
-      tool: "terminal",
-      data: expect.objectContaining({ command: "npm test" }),
-    }),
-  );
+const ranCommand = (status: "Done" | "Failed", outputExcerpt: string, target = "npm test") => [
+  userMsg("go", 1),
+  stored(2, {
+    type: "stepStarted",
+    stepId: "s1",
+    kind: "Terminal",
+    target,
+    toolName: "Bash",
+  }),
+  stored(3, {
+    type: "stepFinished",
+    stepId: "s1",
+    status,
+    linesAdded: 0,
+    linesRemoved: 0,
+    outputExcerpt,
+  }),
+  turnDone(4),
+];
+
+const terminalTabs = () =>
+  Object.values(dockFor("w1").getState().groups)
+    .flatMap((g) => g.tabs)
+    .filter((t) => t.tool === "terminal");
+
+describe("Open on a command the agent ran", () => {
+  it("Open on a Terminal step never calls openTerminalTab with a command", async () => {
+    const heredoc = "cat > src/app.ts <<'EOF'";
+    await show(chat(), ranCommand("Done", "ok", heredoc));
+    const before = terminalTabs();
+    await userEvent.click(screen.getByRole("button", { name: /^Open output of / }));
+    // Nothing runs: no new Terminal tab, none carrying a command, no panel opened.
+    expect(terminalTabs()).toEqual(before);
+    expect(terminalTabs().filter((t) => (t.data as { command?: string })?.command)).toEqual([]);
+    expect(usePanelStore.getState().byWorkspace.w1?.open).not.toBe(true);
+    expect(backend.calls.map((c) => c.cmd)).not.toContainEqual(expect.stringMatching(/terminal/));
+  });
+
+  it("Open shows the recorded output", async () => {
+    await show(chat(), ranCommand("Done", "Tests: 12 passed"));
+    await userEvent.click(screen.getByRole("button", { name: /^Open output of / }));
+    const dialog = within(screen.getByRole("dialog", { name: "Command the agent ran" }));
+    expect(dialog.getByLabelText("Command")).toHaveTextContent("npm test");
+    expect(dialog.getByLabelText("Output")).toHaveTextContent("Tests: 12 passed");
+    // Read-only: no way to run it from here.
+    expect(dialog.queryByRole("button", { name: /run/i })).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a failed or denied command opens read-only too, and says nothing was recorded", async () => {
+    await show(chat(), ranCommand("Failed", ""));
+    const before = terminalTabs();
+    await userEvent.click(screen.getByRole("button", { name: /^Open output of / }));
+    const dialog = within(screen.getByRole("dialog", { name: "Command the agent ran" }));
+    expect(dialog.getByText("No output was recorded.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(terminalTabs()).toEqual(before);
+  });
+
+  it("says when the command and the output were shortened", async () => {
+    const long = `${"x".repeat(120)}…`;
+    await show(chat(), ranCommand("Done", "head\n…\ntail", long));
+    await userEvent.click(screen.getByRole("button", { name: /^Open output of / }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getAllByText("(shortened)")).toHaveLength(2);
+  });
+
+  it("a whole command and output carry no shortened note", async () => {
+    await show(chat(), ranCommand("Done", "all of it"));
+    await userEvent.click(screen.getByRole("button", { name: /^Open output of / }));
+    expect(within(screen.getByRole("dialog")).queryByText("(shortened)")).toBeNull();
+  });
+
+  it("the dialog takes focus, keeps it, and gives it back to Open", async () => {
+    await show(chat(), ranCommand("Done", "Tests: 12 passed"));
+    const opener = screen.getByRole("button", { name: /^Open output of / });
+    await userEvent.click(opener);
+    const dialogEl = screen.getByRole("dialog", { name: "Command the agent ran" });
+    // Rendered outside the chat (a portal on body), modal, focus on Close.
+    expect(dialogEl.parentElement?.parentElement).toBe(document.body);
+    expect(dialogEl).toHaveAttribute("aria-modal", "true");
+    // The accessible name includes the visible "Open" and says which command.
+    expect(opener).toHaveAccessibleName("Open output of npm test");
+    // A click on the dialog's own text keeps focus inside it.
+    expect(dialogEl).toHaveAttribute("tabindex", "-1");
+    const dialog = within(dialogEl);
+    const close = dialog.getByRole("button", { name: "Close" });
+    expect(close).toHaveFocus();
+    // Tab cycles inside: the output (scrollable, focusable) and Close.
+    const output = dialog.getByLabelText("Output").querySelector("pre");
+    await userEvent.tab();
+    expect(output).toHaveFocus();
+    await userEvent.tab();
+    expect(close).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(output).toHaveFocus();
+    // Escape stays with the dialog and closes it; focus returns to the opener.
+    const outer = vi.fn();
+    window.addEventListener("keydown", outer);
+    await userEvent.keyboard("{Escape}");
+    window.removeEventListener("keydown", outer);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+    expect(opener).toHaveFocus();
+  });
+
+  it("clicking the backdrop closes the dialog; clicking inside doesn't", async () => {
+    await show(chat(), ranCommand("Done", "ok"));
+    await userEvent.click(screen.getByRole("button", { name: /^Open output of / }));
+    const dialogEl = screen.getByRole("dialog");
+    await userEvent.click(within(dialogEl).getByLabelText("Command"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await userEvent.click(dialogEl.parentElement as HTMLElement);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a command still running has no Open (nothing is recorded yet)", async () => {
+    await show(chat(), ranCommand("Done", "").slice(0, 2));
+    expect(screen.getByTitle("npm test")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Open output of / })).toBeNull();
+  });
 });
 
 it("signed out of ChatGPT, the model picker's sign-in opens Settings › Models", async () => {

@@ -14,6 +14,7 @@ import {
   useChat,
 } from "@jordanpapaleo/voltron-ui/chat";
 import { CHAT_EVENT, tauriChatBackend } from "@jordanpapaleo/voltron-ui/chat/tauri";
+import type { PrState } from "@jordanpapaleo/voltron-ui/code";
 import { listen } from "@tauri-apps/api/event";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -81,8 +82,24 @@ export function useChatState(chatId: string | null) {
 export interface ChatPr {
   number: number;
   url: string | null;
-  state: string | null;
+  state: PrState | null;
 }
+
+/** Every `PrState`. */
+export const PR_STATES = [
+  "Open",
+  "Draft",
+  "Merged",
+  "Closed",
+] as const satisfies readonly PrState[];
+// Compile-time: a `PrState` added upstream but missing above fails here.
+type MissingPrStates = Exclude<PrState, (typeof PR_STATES)[number]>;
+const prStatesComplete: [MissingPrStates] extends [never] ? true : MissingPrStates = true;
+void prStatesComplete;
+
+/** A stored `prState` (persisted, so untrusted) as a `PrState`, if it is one. */
+const isPrState = (v: unknown): v is PrState =>
+  typeof v === "string" && (PR_STATES as readonly string[]).includes(v);
 
 export function prOf(chat: Chat | undefined): ChatPr | null {
   const number = chat?.extra?.prNumber;
@@ -92,18 +109,21 @@ export function prOf(chat: Chat | undefined): ChatPr | null {
   return {
     number,
     url: typeof url === "string" ? url : null,
-    state: typeof state === "string" ? state : null,
+    state: isPrState(state) ? state : null,
   };
+}
+
+/** A chat's `extra` with its pull request set (the write side of `prOf`); other keys are kept. */
+export function prToExtra(
+  extra: Record<string, unknown> | null | undefined,
+  pr: ChatPr,
+): Record<string, unknown> {
+  return { ...(extra ?? {}), prNumber: pr.number, prUrl: pr.url, prState: pr.state };
 }
 
 /** Links a pull request to a chat (`extra` is replaced whole, so other keys are kept). */
 export function setChatPr(chat: Chat, pr: ChatPr): Promise<Chat> {
-  return store.setExtra(chat.id, {
-    ...(chat.extra ?? {}),
-    prNumber: pr.number,
-    prUrl: pr.url,
-    prState: pr.state,
-  });
+  return store.setExtra(chat.id, prToExtra(chat.extra, pr));
 }
 
 /** Steps that use Forge's own tools (the To do list), by step id. */

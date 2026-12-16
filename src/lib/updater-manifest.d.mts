@@ -3,9 +3,9 @@ export const RELEASES_LATEST_API_URL: string;
 export const UPDATER_MANIFEST_NAME: string;
 export const UPDATER_MANIFEST_URL: string;
 export const MACOS_UPDATER_PLATFORM: string;
-export const MACOS_UPDATER_ASSET: string;
+export function macosUpdaterAsset(version: string): string;
 export const LINUX_UPDATER_PLATFORM: string;
-export const LINUX_UPDATER_ASSET: string;
+export function linuxUpdaterAsset(version: string): string;
 
 export interface UpdaterPlatformAsset {
   signature: string;

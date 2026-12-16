@@ -284,7 +284,7 @@ export function SetupView() {
           modelOverride: null,
           devCommand: null,
           requireSigned: false,
-          notes: null,
+          notes: [],
         });
         setCreated(w);
       } catch (e) {

@@ -2,6 +2,7 @@
 import { Icon } from "@iconify/react";
 import { IconButton, IconRail as Rail, SettingsButton } from "@jordanpapaleo/voltron-ui";
 import type { WorkspaceView } from "../../bindings/WorkspaceView";
+import { useDevServers } from "../../store/dev-servers";
 import { leftDock } from "../../store/dock";
 import { forgeLayout } from "../../store/layout";
 import { reportError } from "../../store/toast";
@@ -72,6 +73,7 @@ function RailFlyout({ workspace }: { workspace: WorkspaceView }) {
 export function IconRail() {
   const workspaces = useWorkspacesStore((s) => s.workspaces);
   const chats = useWorkspacesStore((s) => s.chatsByWorkspace);
+  const devServers = useDevServers((s) => s.running);
   const createChat = useWorkspacesStore((s) => s.createChat);
   const currentId = useCurrentWorkspaceId();
   const flyoutId = useUIStore((s) => s.flyoutWorkspaceId);
@@ -98,11 +100,12 @@ export function IconRail() {
       <Rail.Divider />
       {workspaces.map((w) => {
         const running = (chats[w.id] ?? []).some((c) => c.status === "running");
+        const serving = !!devServers[w.id];
         return (
           <button
             key={w.id}
             type="button"
-            title={`${w.name} · ${folderCount(w.folders.length)}`}
+            title={`${w.name} · ${folderCount(w.folders.length)}${serving ? " · dev server running" : ""}`}
             aria-label={w.name}
             aria-expanded={flyoutId === w.id}
             aria-current={currentId === w.id ? "true" : undefined}
@@ -117,6 +120,12 @@ export function IconRail() {
               <span
                 aria-hidden="true"
                 className="loading loading-spinner absolute -right-1 -top-1 h-3 w-3 text-primary"
+              />
+            )}
+            {serving && (
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-success"
               />
             )}
           </button>

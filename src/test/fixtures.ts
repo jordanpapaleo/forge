@@ -10,7 +10,8 @@ export function workspace(overrides: Partial<WorkspaceView> = {}): WorkspaceView
     modelOverride: null,
     devCommand: null,
     requireSigned: false,
-    notes: null,
+    notes: [],
+    pinned: false,
     folders: [
       {
         id: "f1",

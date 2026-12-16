@@ -53,13 +53,13 @@ echo "→ Signing credentials OK ($APPLE_SIGNING_IDENTITY)"
 # TAURI_SIGNING_PRIVATE_KEY_PATH, plus TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 # It must match plugins.updater.pubkey in src-tauri/tauri.conf.json.
 # Without the key (or with SKIP_UPDATER_SIGNING=1) the DMG ships without
-# Forge.app.tar.gz or latest.json, so the in-app updater will not see it.
+# Forge_X.Y.Z_aarch64.app.tar.gz or latest.json, so the in-app updater will not see it.
 SKIP_UPDATER_SIGNING=${SKIP_UPDATER_SIGNING:-}
 if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" && -z "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]]; then
   SKIP_UPDATER_SIGNING=1
 fi
 if [[ -n "$SKIP_UPDATER_SIGNING" ]]; then
-  echo "⚠ No updater signing — no Forge.app.tar.gz or latest.json for this release"
+  echo "⚠ No updater signing — no Forge_X.Y.Z_aarch64.app.tar.gz or latest.json for this release"
 fi
 
 # Fail before bumping anything if the release cannot be published.
@@ -182,20 +182,19 @@ cp "$DMG_PATH" "$RELEASE_DIR/"
 cp -r "$APP_PATH" "$RELEASE_DIR/" 2>/dev/null || true
 
 DMG_ASSET="$RELEASE_DIR/Forge_${NEW_VERSION}_aarch64.dmg"
-DMG_LATEST="$RELEASE_DIR/Forge_aarch64.dmg"
-cp "$DMG_ASSET" "$DMG_LATEST"
 
 # Sync Homebrew cask version and sha256 (sha256 only available after the DMG is built)
 sed -i '' "s/^  version \".*\"/  version \"$NEW_VERSION\"/" Casks/forge.rb
-DMG_SHA=$(shasum -a 256 "$DMG_LATEST" | awk '{ print $1 }')
+DMG_SHA=$(shasum -a 256 "$DMG_ASSET" | awk '{ print $1 }')
 sed -i '' "s/^  sha256 \".*\"/  sha256 \"$DMG_SHA\"/" Casks/forge.rb
 
 # Tar the stapled .app (not the pre-notarization archive Tauri would make) and
 # sign that. COPYFILE_DISABLE keeps AppleDouble entries out of the archive.
-RELEASE_ASSETS=("$DMG_LATEST")
+RELEASE_ASSETS=("$DMG_ASSET")
 if [[ -z "$SKIP_UPDATER_SIGNING" ]]; then
   echo "→ Signing the updater archive..."
-  UPDATER_ARCHIVE="$RELEASE_DIR/Forge.app.tar.gz"
+  UPDATER_ASSET="Forge_${NEW_VERSION}_aarch64.app.tar.gz"
+  UPDATER_ARCHIVE="$RELEASE_DIR/$UPDATER_ASSET"
   COPYFILE_DISABLE=1 tar -czf "$UPDATER_ARCHIVE" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
 
   SIGN_ARGS=(signer sign --password "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}")
@@ -214,7 +213,7 @@ if [[ -z "$SKIP_UPDATER_SIGNING" ]]; then
     --notes "Forge $NEW_VERSION" \
     --platform darwin-aarch64 \
     --signature "$UPDATER_ARCHIVE.sig" \
-    --asset "Forge.app.tar.gz"
+    --asset "$UPDATER_ASSET"
 
   RELEASE_ASSETS+=("$UPDATER_ARCHIVE" "$RELEASE_DIR/latest.json")
   git add "$RELEASE_DIR/latest.json"
@@ -233,7 +232,7 @@ git push origin "v$NEW_VERSION"
 
 echo "→ Publishing GitHub Release..."
 NOTES_FILE=$(mktemp)
-printf '%s\n\nApple Silicon macOS: Forge_aarch64.dmg (signed and notarized). Linux packages (.deb, .rpm, .AppImage) are built by CI and attached a few minutes after publishing; they are untested.\n' "$LOG" > "$NOTES_FILE"
+printf '%s\n\nApple Silicon macOS: %s (signed and notarized). Linux packages (.deb, .rpm, .AppImage) are built by CI and attached a few minutes after publishing; they are untested.\n' "$LOG" "Forge_${NEW_VERSION}_aarch64.dmg" > "$NOTES_FILE"
 RELEASE_URL=$(gh release create "v$NEW_VERSION" --latest \
   --title "Forge v$NEW_VERSION" \
   --notes-file "$NOTES_FILE" \
