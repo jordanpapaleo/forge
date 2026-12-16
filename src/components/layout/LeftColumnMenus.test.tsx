@@ -34,13 +34,21 @@ beforeEach(() => {
   });
 });
 
-const workspaceRow = () => screen.getByRole("button", { name: /reno-fitness-lab.*2 folders/ });
+const workspaceRow = () => screen.getByRole("button", { name: "reno-fitness-lab" });
+/** Shows the workspace's folder chips (they list on hovering the folder count). */
+const showFolders = () => fireEvent.mouseEnter(screen.getByRole("button", { name: /\d folders?/ }));
 
 it("right-clicking a workspace shows its menu", () => {
   render(<LeftColumn />);
   fireEvent.contextMenu(workspaceRow());
   const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
-  expect(items).toEqual(["New chat", "Edit workspace…", "Open in VS Code", "Delete workspace…"]);
+  expect(items).toEqual([
+    "New chat",
+    "Edit workspace…",
+    "Open in VS Code",
+    "Pin to top",
+    "Delete workspace…",
+  ]);
   expect(screen.getByRole("menu")).toHaveClass("bg-base-200");
 });
 
@@ -62,6 +70,7 @@ it("Delete workspace asks first and only deletes on yes", async () => {
 
 it("a folder chip's menu toggles read-only, reveals, and removes", async () => {
   render(<LeftColumn />);
+  showFolders();
   const chip = screen.getByText("rfl-infra");
   fireEvent.contextMenu(chip);
   expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
@@ -82,6 +91,7 @@ it("a folder chip's menu toggles read-only, reveals, and removes", async () => {
 it("the only folder can't be removed", () => {
   useWorkspacesStore.setState({ workspaces: [workspace({ folders: [workspace().folders[0]] })] });
   render(<LeftColumn />);
+  showFolders();
   // The folder chip (the workspace has the same name).
   fireEvent.contextMenu(screen.getAllByText("reno-fitness-lab").at(-1) as HTMLElement);
   expect(screen.getByRole("menuitem", { name: "Remove from workspace" })).toBeDisabled();
@@ -92,6 +102,7 @@ it("read-only folders show a lock and offer Make writable", () => {
   w.folders[1].readOnly = true;
   useWorkspacesStore.setState({ workspaces: [w] });
   render(<LeftColumn />);
+  showFolders();
   const chip = screen.getByText("rfl-infra");
   expect(chip.parentElement).toHaveAttribute("title", expect.stringContaining("read-only"));
   fireEvent.contextMenu(chip);
@@ -122,4 +133,39 @@ it("Edit workspace… opens the workspace dialog for that workspace", async () =
   fireEvent.contextMenu(workspaceRow());
   await userEvent.click(screen.getByRole("menuitem", { name: "Edit workspace…" }));
   expect(useUIStore.getState().editingWorkspaceId).toBe("w1");
+});
+
+it("Pin to top and Unpin are in the workspace menu", async () => {
+  const setPinned = vi.fn(async () => {});
+  useWorkspacesStore.setState({ setPinned });
+  const { unmount } = render(<LeftColumn />);
+  fireEvent.contextMenu(workspaceRow());
+  await userEvent.click(screen.getByRole("menuitem", { name: "Pin to top" }));
+  expect(setPinned).toHaveBeenCalledWith("w1", true);
+  unmount();
+  useWorkspacesStore.setState({ workspaces: [workspace({ pinned: true })] });
+  render(<LeftColumn />);
+  fireEvent.contextMenu(workspaceRow());
+  await userEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
+  expect(setPinned).toHaveBeenCalledWith("w1", false);
+});
+
+it("Move up and Move down reorder from the menu, hidden at the ends", async () => {
+  const moveWorkspace = vi.fn(async () => {});
+  useWorkspacesStore.setState({
+    workspaces: [workspace(), workspace({ id: "w2", name: "api" })],
+    moveWorkspace,
+  });
+  render(<LeftColumn />);
+  fireEvent.contextMenu(workspaceRow());
+  expect(screen.queryByRole("menuitem", { name: "Move up" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
+  expect(moveWorkspace).toHaveBeenCalledWith("w1", "w2", "after");
+});
+
+it("a workspace with a dev command offers Start dev server in its menu", () => {
+  useWorkspacesStore.setState({ workspaces: [workspace({ devCommand: "npm run dev" })] });
+  render(<LeftColumn />);
+  fireEvent.contextMenu(workspaceRow());
+  expect(screen.getByRole("menuitem", { name: "Start dev server" })).toBeInTheDocument();
 });

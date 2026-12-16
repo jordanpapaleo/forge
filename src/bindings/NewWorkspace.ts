@@ -6,4 +6,8 @@ export type NewWorkspace = { name: string, folders: Array<NewFolder>, modelOverr
 /**
  * Block Commit & Push unless commits will be signed.
  */
-requireSigned: boolean, notes: ProjectNotes | null, };
+requireSigned: boolean, 
+/**
+ * Project notes folders, in order.
+ */
+notes: Array<ProjectNotes>, };

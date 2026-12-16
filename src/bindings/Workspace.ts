@@ -2,4 +2,8 @@
 import type { Folder } from "./Folder";
 import type { ProjectNotes } from "./ProjectNotes";
 
-export type Workspace = { id: string, name: string, folders: Array<Folder>, modelOverride: string | null, devCommand: string | null, requireSigned: boolean, notes: ProjectNotes | null, };
+export type Workspace = { id: string, name: string, folders: Array<Folder>, modelOverride: string | null, devCommand: string | null, requireSigned: boolean, notes: Array<ProjectNotes>, 
+/**
+ * Listed above the unpinned workspaces.
+ */
+pinned: boolean, };

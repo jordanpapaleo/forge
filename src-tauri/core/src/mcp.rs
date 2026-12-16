@@ -235,7 +235,7 @@ mod tests {
                 model_override: None,
                 dev_command: None,
                 require_signed: false,
-                notes: None,
+                notes: Vec::new(),
             })
             .unwrap();
         // Chats live in Voltron's chat store; the To do list only keeps the id.

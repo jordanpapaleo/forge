@@ -17,6 +17,13 @@ interface DraftFolder {
   readOnly: boolean;
 }
 
+interface DraftNotes {
+  path: string;
+  helm: boolean;
+  /** The Helm project's name, when the folder has one. */
+  helmName: string | null;
+}
+
 export function NewWorkspaceDialog() {
   const close = () => useUIStore.getState().closeWorkspaceDialog();
   const editingId = useUIStore((s) => s.editingWorkspaceId);
@@ -29,10 +36,10 @@ export function NewWorkspaceDialog() {
   );
   const [requireSigned, setRequireSigned] = useState(editing?.requireSigned ?? false);
   const [modelOverride, setModelOverride] = useState(editing?.modelOverride ?? "");
-  const [notesPath, setNotesPath] = useState<string | null>(editing?.notes?.path ?? null);
-  const [notesHelm, setNotesHelm] = useState(editing?.notes?.helm ?? false);
-  const [helmName, setHelmName] = useState<string | null>(
-    editing?.notes?.helm ? editing.notes.name : null,
+  const [devCommand, setDevCommand] = useState(editing?.devCommand ?? "");
+  const [notes, setNotes] = useState<DraftNotes[]>(
+    editing?.notes.map((n) => ({ path: n.path, helm: n.helm, helmName: n.helm ? n.name : null })) ??
+      [],
   );
   const modelOptions = useModelOptions(chatBackend(), { onError: reportError }).filter(
     (o) => !o.onSelect,
@@ -55,16 +62,22 @@ export function NewWorkspaceDialog() {
     }
   }
 
-  async function chooseNotes() {
+  async function addNotes() {
     try {
-      const picked = await open({ directory: true, multiple: false, title: "Project notes" });
-      if (!picked || Array.isArray(picked)) return;
-      const found = await api.notesInspect(picked);
-      setNotesPath(picked);
-      setHelmName(found.helmName);
-      setNotesHelm(found.helmName !== null);
+      const picked = await open({ directory: true, multiple: true, title: "Project notes" });
+      if (!picked) return;
+      const paths = (Array.isArray(picked) ? picked : [picked]).filter(
+        (p, i, all) => all.indexOf(p) === i,
+      );
+      const found = await Promise.all(
+        paths.map(async (path) => {
+          const { helmName } = await api.notesInspect(path);
+          return { path, helmName, helm: helmName !== null };
+        }),
+      );
+      setNotes((cur) => [...cur, ...found.filter((n) => !cur.some((c) => c.path === n.path))]);
     } catch (e) {
-      reportError("Couldn't choose the notes folder", e);
+      reportError("Couldn't add the notes folder", e);
     }
   }
 
@@ -75,12 +88,14 @@ export function NewWorkspaceDialog() {
         name: name.trim(),
         folders: folders.map((f) => ({ path: f.path, readOnly: f.readOnly })),
         modelOverride: modelOverride || null,
-        devCommand: editing?.devCommand ?? null,
+        devCommand: devCommand.trim() || null,
         requireSigned,
-        notes: notesPath ? { path: notesPath, helm: notesHelm } : null,
+        notes: notes.map((n) => ({ path: n.path, helm: n.helm })),
       };
-      if (editing) await updateWorkspace(editing.id, input);
-      else await createWorkspace(input);
+      if (editing) {
+        // Kept open when the user keeps unsaved edits in a dropped folder.
+        if (!(await updateWorkspace(editing.id, input))) return;
+      } else await createWorkspace(input);
       close();
     } catch (e) {
       reportError(editing ? "Couldn't save the workspace" : "Couldn't create the workspace", e);
@@ -169,51 +184,74 @@ export function NewWorkspaceDialog() {
         </div>
         <div className="flex flex-col gap-2 text-sm">
           <span className="font-medium">Project notes</span>
-          {notesPath ? (
-            <div className="flex flex-col gap-1 rounded-lg border border-subtle px-3 py-2">
-              <div className="flex items-center gap-2">
-                <Icon icon="uil:book-open" className="h-4 w-4 text-muted" aria-hidden="true" />
-                <span className="font-medium">
-                  {notesHelm ? `Helm · ${helmName ?? basename(notesPath)}` : basename(notesPath)}
-                </span>
-                <span className="flex-1" />
-                <button type="button" className="btn btn-xs btn-ghost" onClick={chooseNotes}>
-                  Change…
-                </button>
-                <button
-                  type="button"
-                  className="vt-icon-button h-6 w-6"
-                  aria-label="Remove notes folder"
-                  onClick={() => {
-                    setNotesPath(null);
-                    setNotesHelm(false);
-                    setHelmName(null);
-                  }}
-                >
-                  <Icon icon="uil:times" className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-              <span className="truncate text-[11px] text-muted">{notesPath}</span>
-              <label className="flex items-center gap-2 text-[12px]">
-                <input
-                  type="checkbox"
-                  className="checkbox checkbox-xs"
-                  checked={notesHelm}
-                  onChange={(e) => setNotesHelm(e.target.checked)}
-                />
-                This is a Helm project
-              </label>
+          {notes.length > 0 && (
+            <div className="flex flex-col divide-y divide-base-300 rounded-lg border border-subtle">
+              {notes.map((n) => {
+                const folder = basename(n.path);
+                return (
+                  <div key={n.path} className="flex flex-col gap-1 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <Icon
+                        icon="uil:book-open"
+                        className="h-4 w-4 text-muted"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {n.helm ? `Helm · ${n.helmName ?? folder}` : folder}
+                      </span>
+                      <label className="flex items-center gap-1 text-[12px]">
+                        <input
+                          type="checkbox"
+                          className="checkbox checkbox-xs"
+                          aria-label={`Helm project: ${folder}`}
+                          checked={n.helm}
+                          onChange={(e) =>
+                            setNotes((cur) =>
+                              cur.map((x) =>
+                                x.path === n.path ? { ...x, helm: e.target.checked } : x,
+                              ),
+                            )
+                          }
+                        />
+                        Helm project
+                      </label>
+                      <button
+                        type="button"
+                        className="vt-icon-button h-6 w-6"
+                        aria-label={`Remove notes folder ${folder}`}
+                        onClick={() => setNotes((cur) => cur.filter((x) => x.path !== n.path))}
+                      >
+                        <Icon icon="uil:times" className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <span className="truncate text-[11px] text-muted">{n.path}</span>
+                  </div>
+                );
+              })}
             </div>
-          ) : (
-            <button type="button" className="btn btn-sm self-start" onClick={chooseNotes}>
-              <Icon icon="uil:book-open" className="h-4 w-4" aria-hidden="true" />
-              Choose notes folder…
-            </button>
           )}
+          <button type="button" className="btn btn-sm self-start" onClick={addNotes}>
+            <Icon icon="uil:book-open" className="h-4 w-4" aria-hidden="true" />
+            Add notes folder…
+          </button>
           <p className="text-[12px] text-muted">
-            Optional. A folder of notes for this project: a Helm project or any folder. Chats can
-            read it and update it as you work.
+            Optional. Folders of notes for this project: Helm projects or any folder. Chats can read
+            them and update them as you work.
           </p>
+        </div>
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Dev server command</span>
+            <input
+              className="input input-sm w-full font-mono"
+              value={devCommand}
+              placeholder="npm run dev"
+              onChange={(e) => setDevCommand(e.target.value)}
+            />
+          </label>
+          <span className="text-[12px] text-muted">
+            Optional. Runs in the primary folder; start and stop it from the workspace list.
+          </span>
         </div>
         <div className="flex flex-col gap-1 text-sm">
           <div className="flex items-center gap-2">

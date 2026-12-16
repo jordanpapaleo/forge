@@ -17,6 +17,7 @@ import { forgeTerminalBackend } from "../../lib/terminal";
 import { CURRENT_TAB, centerDockFor, showCurrentView } from "../../store/center";
 import { FORGE_TOOL_CONFIG } from "../../store/dock";
 import { NO_WORKSPACE } from "../../store/panel";
+import { reportError } from "../../store/toast";
 import { useNavEntry } from "../../store/ui";
 import { useWorkspacesStore } from "../../store/workspaces";
 
@@ -39,7 +40,15 @@ export function CenterDock({ title, children }: { title: string; children: React
     () =>
       toolsFor(
         "center",
-        [CURRENT_TOOL, terminalTool({ backend: forgeTerminalBackend, scope: workspaceKey, cwd })],
+        [
+          CURRENT_TOOL,
+          terminalTool({
+            backend: forgeTerminalBackend,
+            scope: workspaceKey,
+            cwd,
+            onError: reportError,
+          }),
+        ],
         FORGE_TOOL_CONFIG,
       ),
     [workspaceKey, cwd],

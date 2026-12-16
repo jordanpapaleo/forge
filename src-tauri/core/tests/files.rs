@@ -398,3 +398,71 @@ fn watcher_noise_in_ignored_paths_does_not_delay_real_changes() {
     );
     noise.join().unwrap();
 }
+
+/// Two threads save `rel_a` and `rel_b` (the same file, maybe via an alias)
+/// against the same expected version at once, 20 rounds. Exactly one may win
+/// each round, and the file must hold the winner's contents.
+fn race_saves(root: &Path, rel_a: &str, rel_b: &str, target: &str) {
+    for round in 0..20 {
+        let start = format!("start {round}\n");
+        std::fs::write(root.join(target), &start).unwrap();
+        let expected = files::version_of(start.as_bytes());
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = [(rel_a, "A"), (rel_b, "B")]
+            .into_iter()
+            .map(|(rel, who)| {
+                let (root, rel, expected, barrier) = (
+                    root.to_path_buf(),
+                    rel.to_string(),
+                    expected.clone(),
+                    barrier.clone(),
+                );
+                let contents = format!("{who} {round}\n");
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let r = files::write(&root, &rel, &contents, Some(&expected));
+                    (contents, r)
+                })
+            })
+            .collect();
+        let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let wins: Vec<_> = results.iter().filter(|(_, r)| r.is_ok()).collect();
+        assert_eq!(wins.len(), 1, "round {round}: {results:?}");
+        let loser = results.iter().find(|(_, r)| r.is_err()).unwrap();
+        assert_eq!(
+            loser.1.as_ref().unwrap_err(),
+            files::CHANGED_ON_DISK,
+            "round {round}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(target)).unwrap(),
+            wins[0].0,
+            "round {round}: the file holds the winner's save"
+        );
+    }
+}
+
+#[test]
+fn concurrent_saves_with_same_expected_version_one_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    race_saves(dir.path(), "a.txt", "a.txt", "a.txt");
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_alias_shares_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "real.txt", b"x");
+    std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("alias.txt")).unwrap();
+    race_saves(dir.path(), "real.txt", "alias.txt", "real.txt");
+}
+
+#[test]
+fn case_variants_share_the_lock_on_a_case_insensitive_volume() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "real.txt", b"x");
+    if !dir.path().join("REAL.TXT").exists() {
+        return; // A case-sensitive volume: these are different files.
+    }
+    race_saves(dir.path(), "real.txt", "REAL.TXT", "real.txt");
+}

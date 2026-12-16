@@ -57,10 +57,10 @@ impl ChatHooks for ForgeHooks {
         // Every chat's standing instructions beyond AGENTS.md: the To do
         // list first, then the project notes.
         let mut standing_instructions = vec![mcp::INSTRUCTION.to_string()];
-        // The workspace's project notes: writable, and explained to the agent.
+        // The workspace's project notes folders: writable, and explained to the agent.
         // A notes folder that is already a workspace folder only needs the
         // instruction.
-        if let Some(notes) = workspace.notes.as_ref().filter(|n| n.path.is_dir()) {
+        for notes in workspace.notes.iter().filter(|n| n.path.is_dir()) {
             if !workspace.folders.iter().any(|f| f.path == notes.path) {
                 folders.push(notes.path.clone());
             }
@@ -155,11 +155,7 @@ mod tests {
         p
     }
 
-    fn workspace(
-        store: &Store,
-        folders: Vec<(PathBuf, bool)>,
-        notes: Option<ProjectNotes>,
-    ) -> String {
+    fn workspace(store: &Store, folders: Vec<(PathBuf, bool)>, notes: Vec<ProjectNotes>) -> String {
         store
             .create_workspace(NewWorkspace {
                 name: "w".into(),
@@ -207,10 +203,10 @@ mod tests {
                 (lib.clone(), true),
                 (docs.clone(), false),
             ],
-            Some(ProjectNotes {
+            vec![ProjectNotes {
                 path: notes.clone(),
                 helm: false,
-            }),
+            }],
         );
         let ctx = f.hooks.context(&chat(&ws)).unwrap();
         assert_eq!(ctx.primary, app);
@@ -248,7 +244,7 @@ mod tests {
     fn a_read_only_primary_is_listed_read_only() {
         let f = fixture();
         let app = folder(&f.root, "app");
-        let ws = workspace(&f.store, vec![(app.clone(), true)], None);
+        let ws = workspace(&f.store, vec![(app.clone(), true)], Vec::new());
         let ctx = f.hooks.context(&chat(&ws)).unwrap();
         assert_eq!(ctx.primary, app.clone());
         assert!(ctx.folders.is_empty());
@@ -268,14 +264,51 @@ mod tests {
         let ws = workspace(
             &f.store,
             vec![(app, false), (notes.clone(), false)],
-            Some(ProjectNotes {
+            vec![ProjectNotes {
                 path: notes.clone(),
                 helm: false,
-            }),
+            }],
         );
         let ctx = f.hooks.context(&chat(&ws)).unwrap();
         assert_eq!(ctx.folders, vec![notes]);
         assert_eq!(ctx.standing_instructions.len(), 2);
+    }
+
+    #[test]
+    fn every_notes_folder_is_added_with_its_instruction() {
+        let f = fixture();
+        let app = folder(&f.root, "app");
+        let plan = folder(&f.root, "plan");
+        let docs = folder(&f.root, "docs");
+        let ws = workspace(
+            &f.store,
+            vec![(app, false)],
+            vec![
+                ProjectNotes {
+                    path: plan.clone(),
+                    helm: true,
+                },
+                ProjectNotes {
+                    path: docs.clone(),
+                    helm: false,
+                },
+            ],
+        );
+        let ctx = f.hooks.context(&chat(&ws)).unwrap();
+        assert_eq!(ctx.folders, vec![plan.clone(), docs.clone()]);
+        assert_eq!(
+            ctx.standing_instructions[1..],
+            [
+                forge_core::notes::instruction(&ProjectNotes {
+                    path: plan,
+                    helm: true
+                }),
+                forge_core::notes::instruction(&ProjectNotes {
+                    path: docs,
+                    helm: false
+                }),
+            ]
+        );
     }
 
     #[test]
@@ -285,10 +318,10 @@ mod tests {
         let ws = workspace(
             &f.store,
             vec![(app, false)],
-            Some(ProjectNotes {
+            vec![ProjectNotes {
                 path: f.root.join("gone"),
                 helm: false,
-            }),
+            }],
         );
         let ctx = f.hooks.context(&chat(&ws)).unwrap();
         assert!(ctx.folders.is_empty());
@@ -302,7 +335,7 @@ mod tests {
     fn a_missing_primary_folder_gives_forges_error() {
         let f = fixture();
         let app = folder(&f.root, "app");
-        let ws = workspace(&f.store, vec![(app.clone(), false)], None);
+        let ws = workspace(&f.store, vec![(app.clone(), false)], Vec::new());
         std::fs::remove_dir(&app).unwrap();
         assert_eq!(
             f.hooks.context(&chat(&ws)).unwrap_err(),
@@ -323,7 +356,7 @@ mod tests {
     fn deleting_a_chat_unlinks_its_todos_and_keeps_them() {
         let f = fixture();
         let app = folder(&f.root, "app");
-        let ws = workspace(&f.store, vec![(app, false)], None);
+        let ws = workspace(&f.store, vec![(app, false)], Vec::new());
         let item = NewTodo {
             kind: TodoKind::Task,
             title: "Add the key".into(),
@@ -346,7 +379,7 @@ mod tests {
     fn late_hooks_answer_once_set() {
         let f = fixture();
         let app = folder(&f.root, "app");
-        let ws = workspace(&f.store, vec![(app.clone(), false)], None);
+        let ws = workspace(&f.store, vec![(app.clone(), false)], Vec::new());
         let late = LateHooks::default();
         assert!(late.context(&chat(&ws)).is_err());
         late.chat_deleted(&chat(&ws)); // no panic before it is set

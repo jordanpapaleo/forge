@@ -67,7 +67,8 @@ mod tests {
             model_override: None,
             dev_command: None,
             require_signed: false,
-            notes: None,
+            notes: Vec::new(),
+            pinned: false,
             folders: vec![
                 Folder {
                     id: "1".into(),

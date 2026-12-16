@@ -17,10 +17,22 @@ export const UPDATER_MANIFEST_NAME = "latest.json";
 export const UPDATER_MANIFEST_URL = `https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/${UPDATER_MANIFEST_NAME}`;
 
 export const MACOS_UPDATER_PLATFORM = "darwin-aarch64";
-export const MACOS_UPDATER_ASSET = "Forge.app.tar.gz";
+/** Versioned like every release file (release.sh uploads this name). */
+export function macosUpdaterAsset(version) {
+  return `Forge_${bareVersion(version)}_aarch64.app.tar.gz`;
+}
 
 export const LINUX_UPDATER_PLATFORM = "linux-x86_64";
-export const LINUX_UPDATER_ASSET = "Forge_amd64.AppImage";
+/** Versioned like every release file (.github/workflows/release.yml uploads this name). */
+export function linuxUpdaterAsset(version) {
+  return `Forge_${bareVersion(version)}_amd64.AppImage`;
+}
+
+function bareVersion(version) {
+  const bare = String(version).trim().replace(/^v/i, "");
+  if (!bare) throw new Error("Release file name needs a version.");
+  return bare;
+}
 
 /** Download URL for one file on one tagged release. */
 export function releaseAssetUrl(version, fileName, repo = GITHUB_REPOSITORY) {

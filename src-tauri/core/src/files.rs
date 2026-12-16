@@ -13,6 +13,25 @@ use ts_rs::TS;
 /// KEEP IN SYNC with `CHANGED_ON_DISK` in `src/lib/code-backend.ts`.
 pub const CHANGED_ON_DISK: &str = "The file changed on disk since it was opened.";
 
+/// One lock per canonical file, so concurrent saves (also through symlink
+/// aliases) run the version check, temp write and rename one at a time.
+fn save_lock(canonical: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut locks = LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    // Drop locks no save holds any more, so the map stays small.
+    locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+    // Lowercased, so case variants share a lock on case-insensitive volumes
+    // (macOS's canonicalize already returns the on-disk case; Linux casefold
+    // folders don't). On case-sensitive ones, `A` and `a` merely share one.
+    let key = PathBuf::from(canonical.to_string_lossy().to_lowercase());
+    locks.entry(key).or_default().clone()
+}
+
 /// Files up to this size come whole (and can be edited); larger ones are cut.
 const PREVIEW_BYTES: usize = 1024 * 1024;
 
@@ -173,6 +192,9 @@ pub fn write(
     if in_git(Path::new(rel)) || in_git(target.strip_prefix(&real_root).unwrap_or(&target)) {
         return Err("Files inside .git can't be edited here.".into());
     }
+    // `target` is canonical, so every alias of the file takes the same lock.
+    let lock = save_lock(&target);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     let meta = std::fs::metadata(&target).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err(format!("{rel} isn't a file."));

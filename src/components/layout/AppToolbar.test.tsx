@@ -112,7 +112,7 @@ describe("project notes pill", () => {
     useWorkspacesStore.setState({
       workspaces: [
         workspace({
-          notes: { path: "/notes/forge", exists: true, helm, name: helm ? "Forge" : "forge" },
+          notes: [{ path: "/notes/forge", exists: true, helm, name: helm ? "Forge" : "forge" }],
         }),
       ],
       chatsByWorkspace: { w1: [chat()] },
@@ -127,6 +127,25 @@ describe("project notes pill", () => {
     expect(pill.querySelector(".vt-status-ok")).toBeInTheDocument();
     await userEvent.click(pill);
     expect(opener.revealItemInDir).toHaveBeenCalledWith("/notes/forge");
+  });
+
+  it("each linked notes folder gets its own pill", () => {
+    useWorkspacesStore.setState({
+      workspaces: [
+        workspace({
+          notes: [
+            { path: "/notes/forge", exists: true, helm: true, name: "Forge" },
+            { path: "/docs/specs", exists: false, helm: false, name: "specs" },
+          ],
+        }),
+      ],
+      chatsByWorkspace: { w1: [chat()] },
+    });
+    useUIStore.getState().navigate({ view: "chat", workspaceId: "w1", chatId: "c1" });
+    render(<AppToolbar />);
+    expect(screen.getByRole("button", { name: "Helm · Forge" })).toBeInTheDocument();
+    const missing = screen.getByRole("button", { name: "Notes · specs" });
+    expect(missing).toHaveAttribute("title", "Project notes folder missing: /docs/specs");
   });
 
   it("plain notes show Notes · name; no link shows no pill", () => {

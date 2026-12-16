@@ -11,7 +11,6 @@ import {
 } from "@jordanpapaleo/voltron-ui";
 import { useMemo } from "react";
 import { forgeToolSettings } from "../../lib/tool-settings";
-import { TYPOGRAPHY_DEFAULTS } from "../../lib/typography";
 import { useThemeStore } from "../../store/theme";
 import { reportError } from "../../store/toast";
 import { useUIStore } from "../../store/ui";
@@ -40,7 +39,7 @@ export function SettingsModal() {
       value: themeId,
       onChange: (id) => setTheme(id).catch((e) => reportError("Couldn't save the theme", e)),
     }),
-    typographySettingsSection({ defaults: TYPOGRAPHY_DEFAULTS }),
+    typographySettingsSection(),
     { id: "general", label: "General", icon: icon("uil:cog"), render: () => <GeneralTab /> },
   ]);
   return (

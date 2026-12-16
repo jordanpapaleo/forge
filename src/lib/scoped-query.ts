@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-interface RefreshOptions {
+export interface RefreshOptions {
   /** Reload even a throttled query (e.g. right after signing in). */
   force?: boolean;
 }

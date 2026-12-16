@@ -37,8 +37,9 @@ pub struct NewWorkspace {
     /// Block Commit & Push unless commits will be signed.
     #[serde(default)]
     pub require_signed: bool,
+    /// Project notes folders, in order.
     #[serde(default)]
-    pub notes: Option<ProjectNotes>,
+    pub notes: Vec<ProjectNotes>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
@@ -63,7 +64,9 @@ pub struct Workspace {
     pub model_override: Option<String>,
     pub dev_command: Option<String>,
     pub require_signed: bool,
-    pub notes: Option<ProjectNotes>,
+    pub notes: Vec<ProjectNotes>,
+    /// Listed above the unpinned workspaces.
+    pub pinned: bool,
 }
 
 fn clean_name(name: &str) -> Result<String> {
@@ -74,15 +77,41 @@ fn clean_name(name: &str) -> Result<String> {
     Ok(name.to_string())
 }
 
-fn notes_columns(notes: &Option<ProjectNotes>) -> Result<(Option<String>, bool)> {
-    match notes {
-        None => Ok((None, false)),
-        Some(n) if !n.path.is_absolute() => Err(StoreError::Invalid(format!(
-            "The notes folder path must be absolute: {}",
-            n.path.display()
-        ))),
-        Some(n) => Ok((Some(n.path.to_string_lossy().into_owned()), n.helm)),
+/// Each notes folder's path, checked absolute; a repeated path is dropped.
+fn notes_paths(notes: &[ProjectNotes]) -> Result<Vec<(String, bool)>> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for n in notes {
+        if !n.path.is_absolute() {
+            return Err(StoreError::Invalid(format!(
+                "The notes folder path must be absolute: {}",
+                n.path.display()
+            )));
+        }
+        let path = n.path.to_string_lossy().into_owned();
+        if !out.iter().any(|(p, _)| *p == path) {
+            out.push((path, n.helm));
+        }
     }
+    Ok(out)
+}
+
+/// Replaces a workspace's notes folders with `notes`, in order.
+fn write_notes(
+    tx: &rusqlite::Transaction,
+    workspace_id: &str,
+    notes: &[(String, bool)],
+) -> Result<()> {
+    tx.execute(
+        "DELETE FROM notes_folders WHERE workspace_id = ?1",
+        [workspace_id],
+    )?;
+    for (position, (path, helm)) in notes.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO notes_folders(id, workspace_id, path, helm, position) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![new_id(), workspace_id, path, helm, position as i64],
+        )?;
+    }
+    Ok(())
 }
 
 fn check_path(folder: &NewFolder) -> Result<String> {
@@ -98,7 +127,7 @@ fn check_path(folder: &NewFolder) -> Result<String> {
 impl Store {
     pub fn create_workspace(&self, input: NewWorkspace) -> Result<Workspace> {
         let name = clean_name(&input.name)?;
-        let (notes_path, notes_helm) = notes_columns(&input.notes)?;
+        let notes = notes_paths(&input.notes)?;
         if input.folders.is_empty() {
             return Err(StoreError::Invalid("Add at least one folder.".into()));
         }
@@ -118,10 +147,11 @@ impl Store {
                 |r| r.get(0),
             )?;
             tx.execute(
-                "INSERT INTO workspaces(id, name, model_override, dev_command, created_at, updated_at, sort_order, require_signed, notes_path, notes_helm)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)",
-                params![id, name, input.model_override, input.dev_command, at, order, input.require_signed, notes_path, notes_helm],
+                "INSERT INTO workspaces(id, name, model_override, dev_command, created_at, updated_at, sort_order, require_signed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
+                params![id, name, input.model_override, input.dev_command, at, order, input.require_signed],
             )?;
+            write_notes(&tx, &id, &notes)?;
             for (position, (folder, path)) in input.folders.iter().zip(paths).enumerate() {
                 tx.execute(
                     "INSERT INTO folders(id, workspace_id, path, read_only, position) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -137,7 +167,7 @@ impl Store {
     /// whose path is unchanged keep their id; order sets the primary.
     pub fn update_workspace(&self, id: &str, input: NewWorkspace) -> Result<Workspace> {
         let name = clean_name(&input.name)?;
-        let (notes_path, notes_helm) = notes_columns(&input.notes)?;
+        let notes = notes_paths(&input.notes)?;
         if input.folders.is_empty() {
             return Err(StoreError::Invalid("Add at least one folder.".into()));
         }
@@ -150,10 +180,11 @@ impl Store {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             let n = tx.execute(
-                "UPDATE workspaces SET name = ?2, model_override = ?3, dev_command = ?4, updated_at = ?5, require_signed = ?6, notes_path = ?7, notes_helm = ?8 WHERE id = ?1",
-                params![id, name, input.model_override, input.dev_command, now(), input.require_signed, notes_path, notes_helm],
+                "UPDATE workspaces SET name = ?2, model_override = ?3, dev_command = ?4, updated_at = ?5, require_signed = ?6 WHERE id = ?1",
+                params![id, name, input.model_override, input.dev_command, now(), input.require_signed],
             )?;
             found(n, "workspace", id)?;
+            write_notes(&tx, id, &notes)?;
             let existing: Vec<(String, String)> = {
                 let mut stmt =
                     tx.prepare("SELECT id, path FROM folders WHERE workspace_id = ?1")?;
@@ -194,7 +225,7 @@ impl Store {
     pub fn list_workspaces(&self) -> Result<Vec<Workspace>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, name, model_override, dev_command, require_signed, notes_path, notes_helm FROM workspaces ORDER BY sort_order, created_at",
+            "SELECT id, name, model_override, dev_command, require_signed, pinned FROM workspaces ORDER BY pinned DESC, sort_order, created_at",
         )?;
         let mut workspaces = stmt
             .query_map([], |r| {
@@ -204,10 +235,8 @@ impl Store {
                     model_override: r.get(2)?,
                     dev_command: r.get(3)?,
                     require_signed: r.get(4)?,
-                    notes: r.get::<_, Option<String>>(5)?.map(|p| ProjectNotes {
-                        path: PathBuf::from(p),
-                        helm: r.get(6).unwrap_or(false),
-                    }),
+                    pinned: r.get(5)?,
+                    notes: Vec::new(),
                     folders: Vec::new(),
                 })
             })?
@@ -215,7 +244,18 @@ impl Store {
         let mut folders = conn.prepare(
             "SELECT id, path, read_only, position FROM folders WHERE workspace_id = ?1 ORDER BY position",
         )?;
+        let mut notes = conn.prepare(
+            "SELECT path, helm FROM notes_folders WHERE workspace_id = ?1 ORDER BY position",
+        )?;
         for w in &mut workspaces {
+            w.notes = notes
+                .query_map([&w.id], |r| {
+                    Ok(ProjectNotes {
+                        path: PathBuf::from(r.get::<_, String>(0)?),
+                        helm: r.get(1)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             w.folders = folders
                 .query_map([&w.id], |r| {
                     let path: String = r.get(1)?;
@@ -241,6 +281,38 @@ impl Store {
         let n = self.conn().execute(
             "UPDATE workspaces SET name = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, name, now()],
+        )?;
+        found(n, "workspace", id)
+    }
+
+    /// Sets the list order to `ids` (the workspaces' ids, top first). Ids not
+    /// given keep their place after these.
+    pub fn reorder_workspaces(&self, ids: &[String]) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let rest: Vec<String> = {
+            let mut stmt =
+                tx.prepare("SELECT id FROM workspaces ORDER BY sort_order, created_at")?;
+            let all = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            all.into_iter().filter(|id| !ids.contains(id)).collect()
+        };
+        for (order, id) in ids.iter().chain(rest.iter()).enumerate() {
+            tx.execute(
+                "UPDATE workspaces SET sort_order = ?2 WHERE id = ?1",
+                params![id, order as i64],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Pins a workspace to the top of the list, or unpins it (back to its place).
+    pub fn set_workspace_pinned(&self, id: &str, pinned: bool) -> Result<()> {
+        let n = self.conn().execute(
+            "UPDATE workspaces SET pinned = ?2 WHERE id = ?1",
+            params![id, pinned],
         )?;
         found(n, "workspace", id)
     }

@@ -54,3 +54,10 @@ it("the scope carries each folder's read-only flag", () => {
   const ws = workspace({ folders: [{ ...workspace().folders[0], readOnly: true }] });
   expect(codeScope(ws)?.folders[0]).toMatchObject({ id: "f1", readOnly: true });
 });
+
+it("code backend maps an absolute path to an asset URL", () => {
+  // Forge's workspace-file scheme, which serves images from workspace folders only.
+  expect(forgeCodeBackend.fileAssetUrl?.("/Users/me/repo/docs/a b.png")).toBe(
+    `forge-file://localhost/${encodeURIComponent("/Users/me/repo/docs/a b.png")}`,
+  );
+});

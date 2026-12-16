@@ -5,6 +5,7 @@ mod commands;
 pub mod hooks;
 mod state;
 mod update_check;
+mod workspace_files;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -62,6 +63,30 @@ pub fn run() {
         // Chats: runtimes, supervisor and chats.sqlite. It ends every agent
         // itself when Forge quits.
         .plugin(tauri_plugin_voltron_chat::init_with(hooks))
+        // Workspace images for Markdown previews (see `workspace_files`).
+        .register_asynchronous_uri_scheme_protocol(
+            workspace_files::SCHEME,
+            |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
+                let path = request.uri().path().to_string();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let response = match app.try_state::<state::AppState>() {
+                        Some(state) => {
+                            let home = app.path().home_dir().ok();
+                            let env_home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+                            let homes =
+                                workspace_files::home_guards(home.as_deref(), env_home.as_deref());
+                            workspace_files::respond(&state.store, &path, &homes)
+                        }
+                        None => tauri::http::Response::builder()
+                            .status(tauri::http::StatusCode::SERVICE_UNAVAILABLE)
+                            .body(Vec::new())
+                            .expect("a valid response"),
+                    };
+                    responder.respond(response);
+                });
+            },
+        )
         .setup(move |app| {
             let state = state::AppState::open(app.handle(), &app_hooks)?;
             app.manage(state);
@@ -82,6 +107,8 @@ pub fn run() {
             commands::workspaces_list,
             commands::workspace_create,
             commands::workspace_rename,
+            commands::workspace_reorder,
+            commands::workspace_set_pinned,
             commands::workspace_update,
             commands::workspace_delete,
             commands::folder_add,

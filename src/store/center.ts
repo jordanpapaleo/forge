@@ -26,17 +26,13 @@ export const centerDocks = new Map<string, DockStore>();
 export function centerDockFor(workspaceKey: string): DockStore {
   let dock = centerDocks.get(workspaceKey);
   if (!dock) {
-    const created = createDock({
+    dock = createDock({
       storageKey: `${CENTER_DOCK_PREFIX}${workspaceKey}`,
       initial: openTab(emptyDock("main"), CURRENT_TAB),
       pinned: [CURRENT_TAB],
+      // Saved tabs of tools the center doesn't offer are dropped.
+      knownTools: FORGE_TOOL_CONFIG.center ?? [],
     });
-    // Saved tabs of tools the center doesn't offer are dropped.
-    const offered = FORGE_TOOL_CONFIG.center ?? [];
-    for (const group of Object.values(created.getState().groups)) {
-      for (const tab of group.tabs) if (!offered.includes(tab.tool)) created.closeTab(tab.id);
-    }
-    dock = created;
     centerDocks.set(workspaceKey, dock);
   }
   return dock;

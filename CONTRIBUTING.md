@@ -46,7 +46,7 @@ What it does:
    un-notarized release.
 2. Checks for the updater signing key (`TAURI_SIGNING_PRIVATE_KEY` or
    `TAURI_SIGNING_PRIVATE_KEY_PATH`). Without one, the release ships without
-   `Forge.app.tar.gz` and `latest.json`, so the in-app updater won't see it
+   `Forge_X.Y.Z_aarch64.app.tar.gz` and `latest.json`, so the in-app updater won't see it
    (Check for Updates then reports "GitHub returned 404" for that release).
 3. Checks that `gh` is installed and signed in, and that the tag doesn't exist.
 4. Bumps `package.json`, `tauri.conf.json` and `Cargo.toml`, prepends the
@@ -57,7 +57,7 @@ What it does:
 6. Copies the DMG to `releases/vX.Y.Z/`, updates `Casks/forge.rb`, commits
    `release: add Forge_X.Y.Z_aarch64.dmg`, and tags `vX.Y.Z`.
 7. Pushes `main` and the tag, then publishes the GitHub Release (marked Latest)
-   with the changelog entry as notes and `Forge_aarch64.dmg` attached.
+   with the changelog entry as notes and `Forge_X.Y.Z_aarch64.dmg` attached.
 
 CI (`.github/workflows/release.yml`) then builds the Linux packages and
 attaches them to that release.
@@ -78,4 +78,4 @@ the updater private key outside the repo (`~/.tauri/forge-updater.key`).
   `git reset HEAD~2`, `git checkout -- <the files above> Casks/forge.rb`,
   `git pull`, and run the release again.
 - **Fails after the tag is pushed:** finish by hand with
-  `gh release create vX.Y.Z --latest --title "Forge vX.Y.Z" --notes-file <changelog entry> releases/vX.Y.Z/Forge_aarch64.dmg`.
+  `gh release create vX.Y.Z --latest --title "Forge vX.Y.Z" --notes-file <changelog entry> releases/vX.Y.Z/Forge_X.Y.Z_aarch64.dmg`.

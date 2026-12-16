@@ -10,6 +10,7 @@ import { useConfirmClose } from "./hooks/useConfirmClose";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useWorkspaceWatch } from "./hooks/useWorkspaceWatch";
 import { listenToChats } from "./store/chats";
+import { restoreDevServers } from "./store/dev-servers";
 import { useSettingsStore } from "./store/settings";
 import { maybeOpenSetup } from "./store/setup";
 import { useThemeStore } from "./store/theme";
@@ -37,6 +38,8 @@ async function boot() {
     reportError("Couldn't load workspaces", e);
     return;
   }
+  // Dev servers still running from before a reload show as running.
+  restoreDevServers().catch((e) => reportError("Couldn't check the dev servers", e));
   const { workspaces, chatsByWorkspace, expanded } = useWorkspacesStore.getState();
   const first = workspaces[0];
   if (!first) {

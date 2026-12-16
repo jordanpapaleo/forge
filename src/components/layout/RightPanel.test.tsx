@@ -9,6 +9,7 @@ import { emitRefresh } from "../../lib/scoped-query";
 import { findChat, prOf } from "../../store/chats";
 import { activeTool, dockFor, forgeDocks } from "../../store/dock";
 import { NO_WORKSPACE, openPanel, usePanelStore } from "../../store/panel";
+import { useSettingsStore } from "../../store/settings";
 import { useToastStore } from "../../store/toast";
 import { nav, useUIStore } from "../../store/ui";
 import { useUpdatesStore } from "../../store/updates";
@@ -51,17 +52,6 @@ const emitTerminal = (name: string, payload: unknown) => {
   for (const l of lasting.get(name) ?? []) l({ payload });
 };
 
-// The shared terminal runs the real xterm (it lives in Voltron's dependencies).
-window.matchMedia ??= ((query: string) => ({
-  matches: false,
-  media: query,
-  onchange: null,
-  addListener() {},
-  removeListener() {},
-  addEventListener() {},
-  removeEventListener() {},
-  dispatchEvent: () => false,
-})) as unknown as typeof window.matchMedia;
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}
@@ -71,7 +61,7 @@ globalThis.ResizeObserver ??= class {
 function terminalBackend() {
   handle("plugin:voltron-terminal|open", (args) => ({ id: "t1", title: args.command ?? "zsh" }));
   handle("plugin:voltron-terminal|list", () => []);
-  handle("plugin:voltron-terminal|buffer", () => "");
+  handle("plugin:voltron-terminal|buffer", () => ({ data: "", end: 0 }));
   handle("plugin:voltron-terminal|resize", () => null);
 }
 
@@ -106,6 +96,60 @@ it("opens a new chat in the workspace from + › Chat", async () => {
   await waitFor(() => expect(created).toBeTruthy());
   expect(JSON.stringify(created)).toContain('"scope":"w1"');
   expect(activeTool(dockFor("w1"))).toBe("chat");
+});
+
+describe("right-panel + Chat honours workspace modelOverride then app default", () => {
+  const codex = {
+    installed: true,
+    version: "1",
+    signedIn: true,
+    plan: "plus",
+    models: [
+      { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true },
+      { id: "gpt-6.2-astra", label: "GPT-6.2-Astra", isDefault: false },
+    ],
+  };
+
+  async function openChat() {
+    terminalBackend();
+    const created: Record<string, unknown>[] = [];
+    handleChat("agents_status", () => ({ claude: { installed: true, loggedIn: true }, codex }));
+    handleChat("connections_list", () => []);
+    const made = () => ({ ...chat(), id: "c2", title: "", runtime: created[0]?.runtime as string });
+    handleChat("chat_create", (args) => {
+      created.push(args);
+      return made();
+    });
+    handleChat("chat_get", made);
+    handleChat("chat_events", () => []);
+    handleChat("chat_pending_access", () => []);
+    render(<RightPanel />);
+    await userEvent.click(screen.getByRole("button", { name: "Add tool" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Chat" }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    return created[0] as { runtime: string };
+  }
+
+  afterEach(() => {
+    useSettingsStore.setState({ defaultModel: "claude-code||" });
+  });
+
+  it("the app default picks the runtime and the composer's model", async () => {
+    useSettingsStore.setState({ defaultModel: "codex|gpt-6.2-astra|" });
+    const created = await openChat();
+    expect(created.runtime).toBe("codex");
+    expect(await screen.findByRole("button", { name: "Model: GPT-6.2-Astra" })).toBeInTheDocument();
+  });
+
+  it("the workspace's override comes before the app default", async () => {
+    useSettingsStore.setState({ defaultModel: "claude-code||" });
+    useWorkspacesStore.setState({
+      workspaces: [workspace({ modelOverride: "codex|gpt-6.2-sol|" })],
+    });
+    const created = await openChat();
+    expect(created.runtime).toBe("codex");
+    expect(await screen.findByRole("button", { name: "Model: GPT-6.2-Sol" })).toBeInTheDocument();
+  });
 });
 
 it("starts on a shared Terminal in the workspace's main folder", async () => {

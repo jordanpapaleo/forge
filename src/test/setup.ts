@@ -15,7 +15,9 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (!handler) throw `unhandled command ${cmd}`;
     return handler(args);
   },
-  convertFileSrc: (path: string) => `asset://localhost/${path}`,
+  // As Tauri does on macOS and Linux: the scheme, then the encoded path.
+  convertFileSrc: (path: string, protocol = "asset") =>
+    `${protocol}://localhost/${encodeURIComponent(path)}`,
 }));
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
@@ -52,3 +54,15 @@ if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
   Range.prototype.getClientRects = () =>
     Object.assign([], { item: () => null }) as unknown as DOMRectList;
 }
+
+// jsdom has no matchMedia; the real xterm (in Voltron's dependencies) needs it.
+window.matchMedia ??= ((query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener() {},
+  removeListener() {},
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent: () => false,
+})) as unknown as typeof window.matchMedia;

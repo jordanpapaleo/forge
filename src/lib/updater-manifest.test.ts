@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   addUpdaterPlatform,
   buildUpdaterManifest,
-  LINUX_UPDATER_ASSET,
   LINUX_UPDATER_PLATFORM,
-  MACOS_UPDATER_ASSET,
+  linuxUpdaterAsset,
   MACOS_UPDATER_PLATFORM,
+  macosUpdaterAsset,
   releaseAssetUrl,
   UPDATER_MANIFEST_URL,
 } from "./updater-manifest.mjs";
@@ -15,11 +15,11 @@ const signature = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQ==";
 
 describe("releaseAssetUrl", () => {
   it("points at that version's asset", () => {
-    expect(releaseAssetUrl("1.2.0", MACOS_UPDATER_ASSET)).toBe(
-      "https://github.com/jordanpapaleo/forge/releases/download/v1.2.0/Forge.app.tar.gz",
+    expect(releaseAssetUrl("1.2.0", macosUpdaterAsset("1.2.0"))).toBe(
+      "https://github.com/jordanpapaleo/forge/releases/download/v1.2.0/Forge_1.2.0_aarch64.app.tar.gz",
     );
-    expect(releaseAssetUrl("v1.2.0", LINUX_UPDATER_ASSET)).toBe(
-      "https://github.com/jordanpapaleo/forge/releases/download/v1.2.0/Forge_amd64.AppImage",
+    expect(releaseAssetUrl("v1.2.0", linuxUpdaterAsset("v1.2.0"))).toBe(
+      "https://github.com/jordanpapaleo/forge/releases/download/v1.2.0/Forge_1.2.0_amd64.AppImage",
     );
   });
 });
@@ -33,7 +33,7 @@ describe("buildUpdaterManifest", () => {
       platforms: {
         [MACOS_UPDATER_PLATFORM]: {
           signature: `${signature}\n`,
-          url: releaseAssetUrl("1.2.0", MACOS_UPDATER_ASSET),
+          url: releaseAssetUrl("1.2.0", macosUpdaterAsset("1.2.0")),
         },
       },
     });
@@ -44,7 +44,7 @@ describe("buildUpdaterManifest", () => {
       platforms: {
         "darwin-aarch64": {
           signature,
-          url: "https://github.com/jordanpapaleo/forge/releases/download/v1.2.0/Forge.app.tar.gz",
+          url: "https://github.com/jordanpapaleo/forge/releases/download/v1.2.0/Forge_1.2.0_aarch64.app.tar.gz",
         },
       },
     });
@@ -70,13 +70,13 @@ describe("addUpdaterPlatform", () => {
       platforms: {
         [MACOS_UPDATER_PLATFORM]: {
           signature,
-          url: releaseAssetUrl("1.2.0", MACOS_UPDATER_ASSET),
+          url: releaseAssetUrl("1.2.0", macosUpdaterAsset("1.2.0")),
         },
       },
     });
     const merged = addUpdaterPlatform(mac, LINUX_UPDATER_PLATFORM, {
       signature: "linux-sig",
-      url: releaseAssetUrl("1.2.0", LINUX_UPDATER_ASSET),
+      url: releaseAssetUrl("1.2.0", linuxUpdaterAsset("1.2.0")),
     });
     expect(merged.platforms[MACOS_UPDATER_PLATFORM]?.url).toContain("/v1.2.0/");
     expect(merged.platforms[LINUX_UPDATER_PLATFORM]?.signature).toBe("linux-sig");
@@ -99,10 +99,21 @@ describe("updater config and release publishing", () => {
 
   it("publishes the manifest for the new release and does not delete older ones", () => {
     expect(releaseSh).toContain("latest.json");
-    expect(releaseSh).toContain("Forge.app.tar.gz");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: matches a shell variable
+    expect(releaseSh).toContain('UPDATER_ASSET="Forge_${NEW_VERSION}_aarch64.app.tar.gz"');
     expect(releaseSh).not.toMatch(/gh release delete/);
     expect(releaseSh).not.toMatch(/releases\/delete/);
     expect(workflow).not.toMatch(/gh release delete/);
+  });
+
+  it("puts the version in every release file name", () => {
+    for (const unversioned of ["Forge_aarch64.dmg", "Forge.app.tar.gz"]) {
+      expect(releaseSh).not.toContain(unversioned);
+    }
+    expect(releaseSh).toContain('RELEASE_ASSETS=("$DMG_ASSET")');
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: matches a shell variable
+    expect(workflow).toContain('VERSION="${TAG#v}"');
+    expect(workflow).not.toMatch(/Forge_amd64/);
   });
 
   it("keeps the Node CLI out of the module the app imports", () => {
